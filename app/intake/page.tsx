@@ -1054,7 +1054,7 @@ export default function IntakePage() {
                       setLeadSaved(false);
                       resetFreeScan();
                     }}
-                    className="w-full rounded-2xl border border-white/25 bg-white/[0.035] p-4 text-base text-white placeholder:text-zinc-400 focus-visible:border-red-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-300"
+                    className="w-full rounded-2xl border border-white/25 bg-white/[0.035] p-4 text-base text-white placeholder:text-sm placeholder:text-zinc-400 focus-visible:border-red-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-300 sm:placeholder:text-base"
                     placeholder={t.intakeUi.targetPlaceholder}
                   />
                   <p id="website-target-hint" className="mt-3 text-sm leading-6 text-zinc-400">{t.intake.inputHint}</p>
