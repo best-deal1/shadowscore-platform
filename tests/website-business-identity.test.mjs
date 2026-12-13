@@ -89,8 +89,10 @@ test("bounded related discovery uses exact company identifiers and preserves sou
   const requests = [];
   const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], {
     apiKey: "test-only-key", fetchSearch: async (url, init) => {
-      assert.match(url.searchParams.get("q"), /"517000000"/);
-      assert.match(url.searchParams.get("q"), / OR "רדווד מסחר"/);
+      assert.match(url.searchParams.get("q"), /"(?:517000000|רדווד מסחר)"/);
+      assert.equal(url.searchParams.get("country"), "ALL");
+      assert.equal(url.searchParams.get("spellcheck"), "false");
+      if (url.searchParams.get("q").includes("רדווד")) assert.equal(url.searchParams.get("search_lang"), "he");
       assert.match(url.searchParams.get("q"), /-site:redwood-shop.co.il/);
       assert.equal(init.headers["x-subscription-token"], "test-only-key");
       return Response.json({ web: { results: [{ url: related.url }, { url: "https://bad-match.co.il/legal", description: "517000000" }, { url: "https://third.co.il/legal" }, { url: "http://127.0.0.1/legal" }] } });
@@ -176,4 +178,28 @@ test("a related-page redirect cannot move the investigation onto a different dom
   const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], { apiKey: "test", fetchSearch: async () => Response.json({ web: { results: [{ url: related.url }] } }), fetchPage: async () => ({ ...related, url: "https://unrelated.co.il/legal" }) });
   assert.equal(result.status, "failed");
   assert.deepEqual(result.pages, []);
+});
+
+
+test("separate identifier searches recover a business source missing from the company-number results", async () => {
+  const queries = [];
+  const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], {
+    apiKey: "test", fetchSearch: async (url) => {
+      queries.push(url.searchParams.get("q"));
+      return Response.json({ web: { results: url.searchParams.get("q").includes("517000000") ? [{ url: "not a URL" }, { url: "https://directory.co.il/company/517000000" }] : [{ url: related.url }] } });
+    },
+    fetchPage: async (url) => url === related.url ? related : null,
+  });
+  assert.equal(queries.length, 2);
+  assert.ok(queries.every(query => !query.includes(" OR ")));
+  assert.equal(result.pages[0]?.url, related.url);
+  assert.equal(result.status, "partial");
+});
+
+test("one unavailable search preserves results from the other search and a partial coverage status", async () => {
+  let calls = 0;
+  const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], { apiKey: "test", fetchSearch: async () => ++calls === 1 ? new Response("unavailable", { status: 429 }) : Response.json({ web: { results: [{ url: related.url }] } }), fetchPage: async () => related });
+  assert.equal(calls, 2);
+  assert.equal(result.status, "partial");
+  assert.equal(result.pages.length, 1);
 });

@@ -136,32 +136,51 @@ export function relatedBusinessMatches(primary: BusinessPage[], related: Busines
 export async function discoverRelatedBusinessPages(pages: BusinessPage[], options: { apiKey?: string; fetchPage?: BusinessPageFetcher; fetchSearch?: typeof fetch } = {}) {
   const sources: RelatedBusinessSource[] = [];
   let searchResults = 0, attempted = 0;
+  const deadline = Date.now() + 5_000;
+  let incomplete = false;
   const output = (status: RelatedBusinessStatus, matched: BusinessPage[] = []) => ({ pages: matched, status, attempted, discovery: { status, searchResults, pagesAttempted: attempted, matchedPages: matched.length, sources } satisfies RelatedBusinessDiscovery });
   const registrations = unique(pages.flatMap((page) => pageBusinessIdentity(page.html).registrationNumbers));
   if (registrations.length !== 1) return output("no_unique_identifier");
   if (!options.apiKey) return output("not_configured");
   try {
-    const request = new URL("https://api.search.brave.com/res/v1/web/search");
     const sourceHost = host(pages[0].url);
     const legalName = pages.flatMap((page) => pageBusinessIdentity(page.html).legalNames)[0]?.replace(new RegExp(`\\s+${LEGAL_SUFFIX}\\.?$`, "iu"), "").replace(/["״]/g, "").trim();
     const identifiers = [registrations[0], ...(legalName ? [legalName] : [])];
-    request.searchParams.set("q", `(${identifiers.map((value) => `"${value}"`).join(" OR ")}) -site:${sourceHost}`);
-    request.searchParams.set("count", "10"); request.searchParams.set("safesearch", "strict");
-    const response = await (options.fetchSearch || fetch)(request, { signal: AbortSignal.timeout(1_500), headers: { accept: "application/json", "x-subscription-token": options.apiKey } });
-    if (!response.ok) throw new Error(`Business search returned HTTP ${response.status}`);
     type SearchHit = { url?: string; title?: string; description?: string };
-    const payload = await response.json() as { web?: { results?: SearchHit[] } };
+    const hits: SearchHit[] = [];
+    let searchesCompleted = 0;
+    let lastSearchStarted = 0;
+    for (const identifier of identifiers) {
+      const intervalRemaining = 1_000 - (Date.now() - lastSearchStarted);
+      if (intervalRemaining > 0) await new Promise(resolve => setTimeout(resolve, intervalRemaining));
+      if (Date.now() >= deadline) { incomplete = true; break; }
+      const request = new URL("https://api.search.brave.com/res/v1/web/search");
+      request.searchParams.set("q", `"${identifier}" -site:${sourceHost}`);
+      request.searchParams.set("count", "10"); request.searchParams.set("safesearch", "strict");
+      request.searchParams.set("country", "ALL"); request.searchParams.set("spellcheck", "false");
+      if (/[\u0590-\u05ff]/.test(identifier)) request.searchParams.set("search_lang", "he");
+      try {
+        lastSearchStarted = Date.now();
+        const response = await (options.fetchSearch || fetch)(request, { signal: AbortSignal.timeout(Math.max(1, Math.min(1_500, deadline - Date.now()))), headers: { accept: "application/json", "x-subscription-token": options.apiKey } });
+        if (!response.ok) throw new Error(`Business search returned HTTP ${response.status}`);
+        const payload = await response.json() as { web?: { results?: SearchHit[] } };
+        hits.push(...(payload.web?.results || [])); searchesCompleted++;
+      } catch { incomplete = true; }
+    }
+    if (!searchesCompleted) return output("failed");
     const relevance = (hit: SearchHit) => Number(`${hit.title || ""} ${hit.description || ""}`.includes(registrations[0])) + 2 * Number(Boolean(legalName && `${hit.title || ""} ${hit.description || ""}`.includes(legalName)));
-    searchResults = payload.web?.results?.length || 0;
-    const urls = unique((payload.web?.results || []).sort((a, b) => relevance(b) - relevance(a)).flatMap((hit) => {
+    const legalPriority = (hit: SearchHit) => { try { return Number(LEGAL_PAGE.test(new URL(hit.url || "").pathname)); } catch { return 0; } };
+    searchResults = unique(hits.flatMap(hit => hit.url ? [hit.url] : [])).length;
+    const urls = unique(hits.sort((a, b) => 4 * (legalPriority(b) - legalPriority(a)) + relevance(b) - relevance(a)).flatMap((hit) => {
       try {
         const url = new URL(hit.url || "");
         return url.protocol === "https:" && !url.username && !url.password && !url.port && host(url.href) !== sourceHost ? [url.href] : [];
       } catch { return []; }
     })).filter((url, index, urls) => urls.findIndex((other) => host(other) === host(url)) === index).slice(0, 3);
     const fetchPage = async (url: string) => {
+      if (Date.now() >= deadline) { incomplete = true; return null; }
       attempted++;
-      const page = await (options.fetchPage || fetchBusinessPage)(url, 1_500).catch(() => null);
+      const page = await (options.fetchPage || fetchBusinessPage)(url, Math.max(1, Math.min(1_500, deadline - Date.now()))).catch(() => null);
       return page && host(page.url) === host(url) ? page : null;
     };
     const results = await Promise.all(urls.map(async (url) => {
@@ -175,7 +194,7 @@ export async function discoverRelatedBusinessPages(pages: BusinessPage[], option
       return matched.map((page) => ({ ...page, relatedRegistration: registrations[0] }));
     }));
     const unavailable = sources.filter((source) => source.outcome === "unavailable").length;
-    const status: RelatedBusinessStatus = unavailable === sources.length && sources.length > 0 ? "failed" : unavailable > 0 ? "partial" : "completed";
+    const status: RelatedBusinessStatus = unavailable === sources.length && sources.length > 0 ? "failed" : unavailable > 0 || incomplete ? "partial" : "completed";
     return output(status, results.flat());
   } catch {
     return output("failed");
