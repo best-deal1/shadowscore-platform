@@ -53,3 +53,13 @@ test("an empty check states missing identities and contacts without fabricating 
   assert.match(html, /No public business phone was found/);
   assert.match(html, /VERIFY BEFORE PAYING/);
 });
+
+test("source coverage distinguishes unmatched discovery pages from linked company evidence", () => {
+  const report = buildQuickCheckReport([{ providerId: "website-commerce", status: "completed", evidence: [], findings: [], metadata: { relatedBusinessDiscovery: { status: "completed", searchResults: 3, pagesAttempted: 2, matchedPages: 0, sources: [{ url: "https://directory.co.il/company/517000000", outcome: "no_legal_page" }] } } }]);
+  const html = renderToStaticMarkup(React.createElement(compiledModule.exports.BusinessIdentity, { identity: report.businessIdentity, light: true }));
+  assert.match(html, /Related-source coverage/);
+  assert.match(html, /3 search results reviewed. 2 public pages checked. 0 matching legal pages found/);
+  assert.match(html, /Discovery page, company link not established/);
+  assert.match(html, /text-cyan-800/);
+  assert.doesNotMatch(html, /text-white|text-emerald-200|text-zinc-/);
+});

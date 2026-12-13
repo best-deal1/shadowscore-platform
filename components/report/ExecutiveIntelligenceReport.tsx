@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { ShadowScoreReport } from "../../lib/workspace";
 import { executiveBusinessImpacts, executiveDecisionReasons, executiveFindingStories, executiveRecommendation, groupExecutiveEvidence, materialEvidenceGaps, recommendedActions } from "../../lib/executiveReport";
 import PersonalIdentityReport from "./PersonalIdentityReport";
+import { BusinessIdentity } from "../quick-check/QuickCheckResult";
 
 function dateTime(value?: string) {
   if (!value) return "Not recorded";
@@ -206,6 +207,8 @@ export default function ExecutiveIntelligenceReport({ report }: { report: Shadow
 
           <div className="mt-6 border border-slate-300 bg-slate-50 p-5"><h3 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Investigation Timeline</h3><dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">{[["Verified subject facts", lifecycleCounts?.verifiedFacts ?? evidence.length], ["Sources reviewed", execution?.providersExecuted ?? sources.length], ["Material conflicts", intelligence?.contradictions.length ?? 0], ["Relevant relationships", intelligence?.relationships.length ?? graphSummary?.relationshipCount ?? 0], ["Confidence", confidence], ["Review time", execution ? `${execution.completedInSeconds}s` : "Not recorded"]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-lg font-semibold text-slate-950">{value}</dd></div>)}</dl></div>
         </section>
+
+        {report.reportSummary?.websiteBusinessIdentity && <div className="my-10 break-inside-avoid"><BusinessIdentity identity={report.reportSummary.websiteBusinessIdentity} light /></div>}
 
         <section id="identity" aria-labelledby="identity-title" className="mt-12 border-t border-slate-300 pt-10"><p className="text-xs font-bold uppercase tracking-[0.22em] text-cyan-800">02 / Entity profile</p><h2 id="identity-title" className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">{isEmailInvestigation ? "Email Identity" : "Business Identity"}</h2><dl className="mt-6 grid border-y border-slate-300 bg-white sm:grid-cols-2 lg:grid-cols-4">{[[isEmailInvestigation ? "Submitted email" : "Legal or trading name", isEmailInvestigation ? report.target || report.entity : narrative?.businessName || report.entity], ["Reviewed target", report.target || report.entity], ["Investigation type", investigationType], ["Identity confidence", levelLabel(scorecard.find((item) => item.dimension === "Identity Confidence")?.level)]].map(([label, value]) => <div key={label} className="border-b border-slate-200 p-5 last:border-b-0 sm:border-r sm:[&:nth-child(2n)]:border-r-0 lg:border-b-0 lg:[&:nth-child(2n)]:border-r lg:last:border-r-0"><dt className="text-xs font-bold uppercase tracking-wider text-slate-500">{label}</dt><dd className="mt-2 font-semibold text-slate-950">{value}</dd></div>)}</dl>
           <h3 className="sr-only">Key Findings</h3><div className="mt-7 grid gap-6 lg:grid-cols-2"><ReportFindingBlock title="Identity assessment" items={identityFindings} fallback="No separate identity finding was recorded." /><ReportFindingBlock title="Ownership" items={ownershipFindings} fallback="Ownership evidence was not sufficient for a separate conclusion." /></div>

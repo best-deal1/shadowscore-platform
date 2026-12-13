@@ -388,6 +388,6 @@ export class WebsiteCommerceProvider extends ProductionProvider {
     const matchingEmail = emails.some((email) => email.toLowerCase().endsWith(`@${target.domain}`));
     if (emails.length) evidence.push({ id: "commerce-contact-domain-consistency", type: "observation", label: "Contact email domain consistency", value: matchingEmail ? "A published email uses the website domain" : "Published email uses a different domain", source: homeUrl });
 
-    return { findings: [], evidence, metadata: { integrationStatus: "connected", lookupPerformed: true, sourceType: "first_party_website_observation", domain: target.domain, pagesAttempted: 1 + policyLinks.length, pagesCollected: pages.length, policyLinks, relatedBusinessDiscovery: { status: related.status, pagesAttempted: related.attempted, matchedPages: related.pages.length }, policyPagesUnavailable: pageResults.filter((page) => !page).length, paymentMethodCount: paymentMethods.length, emailCount: emails.length, phoneCount: phones.length, contactDomainMatch: matchingEmail } };
+    return { findings: [], evidence, metadata: { integrationStatus: "connected", lookupPerformed: true, sourceType: "first_party_website_observation", domain: target.domain, pagesAttempted: 1 + policyLinks.length, pagesCollected: pages.length, policyLinks, relatedBusinessDiscovery: related.discovery, policyPagesUnavailable: pageResults.filter((page) => !page).length, paymentMethodCount: paymentMethods.length, emailCount: emails.length, phoneCount: phones.length, contactDomainMatch: matchingEmail } };
   }
 }

@@ -4,11 +4,14 @@ import type { ProviderEvidence } from "./types";
 export type BusinessPage = { url: string; html: string; relatedRegistration?: string };
 export type BusinessPageFetcher = (url: string, timeoutMs: number) => Promise<BusinessPage | null>;
 export type RelatedBusinessStatus = "not_configured" | "no_unique_identifier" | "completed" | "partial" | "failed";
+export type RelatedBusinessSource = { url: string; outcome: "matched" | "not_matched" | "unavailable" | "no_legal_page" };
+export type RelatedBusinessDiscovery = { status: RelatedBusinessStatus; searchResults: number; pagesAttempted: number; matchedPages: number; sources: RelatedBusinessSource[] };
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const ROLE = /^(director|ceo|chief executive officer|founder|owner|business representative|vertretungsberechtigter|דירקטור(?:ית)?|מנכ["״']?ל|בעלים)\s*[:|]?\s*(.*)$/iu;
 const LEGAL_SUFFIX = String.raw`(?:בע["״']?מ|Ltd\.?|Limited|LLC|Inc\.?|Corporation)`;
 const LEGAL_PAGE = /\/(?:[a-z]{2}\/)?(?:legal|impressum|terms(?:-and-conditions)?|about(?:-us)?|אודות|תקנון)\/?$/i;
+function host(url: string) { return new URL(url).hostname.toLowerCase().replace(/^www\./i, ""); }
 
 function decode(value: string) {
   return value.replace(/&#(x[0-9a-f]+|\d+);/gi, (original, code: string) => {
@@ -114,25 +117,32 @@ export const fetchBusinessPage: BusinessPageFetcher = async (url, timeoutMs) => 
 };
 
 /** A related source must publish the same legal name and unique company number on its own legal page. */
-export function relatedBusinessMatches(primary: BusinessPage[], related: BusinessPage) {
+export function relatedBusinessBinding(primary: BusinessPage[], related: BusinessPage): ProviderEvidence["businessBinding"] | undefined {
   let url: URL;
-  try { url = new URL(related.url); } catch { return false; }
-  if (url.protocol !== "https:" || url.username || url.password || url.port || !LEGAL_PAGE.test(url.pathname)) return false;
+  try { url = new URL(related.url); } catch { return; }
+  if (url.protocol !== "https:" || url.username || url.password || url.port || !LEGAL_PAGE.test(url.pathname)) return;
   const identities = primary.map((page) => pageBusinessIdentity(page.html));
   const registrations = unique(identities.flatMap((item) => item.registrationNumbers));
-  const names = identities.flatMap((item) => item.legalNames).map(normalizeName);
   const candidate = pageBusinessIdentity(related.html);
-  return registrations.length === 1 && candidate.registrationNumbers.length === 1 && candidate.registrationNumbers[0] === registrations[0]
-    && candidate.legalNames.some((name) => names.includes(normalizeName(name)));
+  if (registrations.length !== 1 || candidate.registrationNumbers.length !== 1 || candidate.registrationNumbers[0] !== registrations[0]) return;
+  for (const [index, identity] of identities.entries()) {
+    const legalName = identity.legalNames.find((name) => candidate.legalNames.some((other) => normalizeName(other) === normalizeName(name)));
+    if (legalName && identity.registrationNumbers.includes(registrations[0])) return { targetDomain: host(primary[index].url), registrationNumber: registrations[0], legalName, primarySource: primary[index].url, relatedSource: related.url };
+  }
 }
 
+export function relatedBusinessMatches(primary: BusinessPage[], related: BusinessPage) { return Boolean(relatedBusinessBinding(primary, related)); }
+
 export async function discoverRelatedBusinessPages(pages: BusinessPage[], options: { apiKey?: string; fetchPage?: BusinessPageFetcher; fetchSearch?: typeof fetch } = {}) {
+  const sources: RelatedBusinessSource[] = [];
+  let searchResults = 0, attempted = 0;
+  const output = (status: RelatedBusinessStatus, matched: BusinessPage[] = []) => ({ pages: matched, status, attempted, discovery: { status, searchResults, pagesAttempted: attempted, matchedPages: matched.length, sources } satisfies RelatedBusinessDiscovery });
   const registrations = unique(pages.flatMap((page) => pageBusinessIdentity(page.html).registrationNumbers));
-  if (registrations.length !== 1) return { pages: [], status: "no_unique_identifier" as RelatedBusinessStatus, attempted: 0 };
-  if (!options.apiKey) return { pages: [], status: "not_configured" as RelatedBusinessStatus, attempted: 0 };
+  if (registrations.length !== 1) return output("no_unique_identifier");
+  if (!options.apiKey) return output("not_configured");
   try {
     const request = new URL("https://api.search.brave.com/res/v1/web/search");
-    const sourceHost = new URL(pages[0].url).hostname.replace(/^www\./i, "");
+    const sourceHost = host(pages[0].url);
     const legalName = pages.flatMap((page) => pageBusinessIdentity(page.html).legalNames)[0]?.replace(new RegExp(`\\s+${LEGAL_SUFFIX}\\.?$`, "iu"), "").replace(/["״]/g, "").trim();
     const identifiers = [registrations[0], ...(legalName ? [legalName] : [])];
     request.searchParams.set("q", `(${identifiers.map((value) => `"${value}"`).join(" OR ")}) -site:${sourceHost}`);
@@ -142,25 +152,43 @@ export async function discoverRelatedBusinessPages(pages: BusinessPage[], option
     type SearchHit = { url?: string; title?: string; description?: string };
     const payload = await response.json() as { web?: { results?: SearchHit[] } };
     const relevance = (hit: SearchHit) => Number(`${hit.title || ""} ${hit.description || ""}`.includes(registrations[0])) + 2 * Number(Boolean(legalName && `${hit.title || ""} ${hit.description || ""}`.includes(legalName)));
+    searchResults = payload.web?.results?.length || 0;
     const urls = unique((payload.web?.results || []).sort((a, b) => relevance(b) - relevance(a)).flatMap((hit) => {
       try {
         const url = new URL(hit.url || "");
-        return url.protocol === "https:" && !url.username && !url.password && !url.port && url.hostname.replace(/^www\./i, "") !== sourceHost && LEGAL_PAGE.test(url.pathname) ? [url.href] : [];
+        return url.protocol === "https:" && !url.username && !url.password && !url.port && host(url.href) !== sourceHost ? [url.href] : [];
       } catch { return []; }
-    })).slice(0, 2);
-    const results = await Promise.all(urls.map((url) => (options.fetchPage || fetchBusinessPage)(url, 1_500).catch(() => null)));
-    const unavailable = results.filter((page) => !page).length;
-    const status: RelatedBusinessStatus = unavailable === urls.length && urls.length > 0 ? "failed" : unavailable > 0 ? "partial" : "completed";
-    return { pages: results.filter((page): page is BusinessPage => Boolean(page && relatedBusinessMatches(pages, page))).map((page) => ({ ...page, relatedRegistration: registrations[0] })), status, attempted: urls.length };
+    })).filter((url, index, urls) => urls.findIndex((other) => host(other) === host(url)) === index).slice(0, 3);
+    const fetchPage = async (url: string) => {
+      attempted++;
+      const page = await (options.fetchPage || fetchBusinessPage)(url, 1_500).catch(() => null);
+      return page && host(page.url) === host(url) ? page : null;
+    };
+    const results = await Promise.all(urls.map(async (url) => {
+      const landing = await fetchPage(url);
+      if (!landing) { sources.push({ url, outcome: "unavailable" }); return []; }
+      const legalLinks = LEGAL_PAGE.test(new URL(landing.url).pathname) ? [] : businessPolicyLinks(landing.html, landing.url).filter((link) => LEGAL_PAGE.test(new URL(link).pathname)).slice(0, 2);
+      const legalPages = [landing, ...await Promise.all(legalLinks.map(fetchPage))].filter((page): page is BusinessPage => page !== null);
+      const matched = legalPages.filter((page) => relatedBusinessMatches(pages, page));
+      for (const page of legalPages) sources.push({ url: page.url, outcome: matched.includes(page) ? "matched" : LEGAL_PAGE.test(new URL(page.url).pathname) ? "not_matched" : "no_legal_page" });
+      for (const link of legalLinks) if (!legalPages.some((page) => page.url === link)) sources.push({ url: link, outcome: "unavailable" });
+      return matched.map((page) => ({ ...page, relatedRegistration: registrations[0] }));
+    }));
+    const unavailable = sources.filter((source) => source.outcome === "unavailable").length;
+    const status: RelatedBusinessStatus = unavailable === sources.length && sources.length > 0 ? "failed" : unavailable > 0 ? "partial" : "completed";
+    return output(status, results.flat());
   } catch {
-    return { pages: [], status: "failed" as RelatedBusinessStatus, attempted: 0 };
+    return output("failed");
   }
 }
 
 export function businessIdentityEvidence(pages: BusinessPage[]): ProviderEvidence[] {
   const evidence: ProviderEvidence[] = [];
+  const primary = pages.filter((page) => !page.relatedRegistration);
   const add = (id: string, label: string, value: string, page: BusinessPage) => {
-    if (!evidence.some((item) => item.id.startsWith(id) && item.value === value && item.source === page.url)) evidence.push({ id: `${id}-${evidence.length + 1}`, type: "observation", label, value, source: page.url, sourceFamily: `${page.relatedRegistration ? "related-business" : "first-party"}:${new URL(page.url).hostname}`, authoritative: false });
+    const binding = page.relatedRegistration ? relatedBusinessBinding(primary, page) : undefined;
+    if (page.relatedRegistration && !binding) return;
+    if (!evidence.some((item) => item.id.startsWith(id) && item.value === value && item.source === page.url)) evidence.push({ id: `${id}-${evidence.length + 1}`, type: "observation", label, value, source: page.url, sourceFamily: `first-party:${binding?.targetDomain || host(page.url)}`, authoritative: false, ...(binding ? { businessBinding: binding } : {}) });
   };
   for (const page of pages) {
     const identity = pageBusinessIdentity(page.html);

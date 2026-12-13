@@ -13,7 +13,7 @@ const categoryPriority = [
   "contact_consistency",
 ];
 
-function EvidenceSource({ source }: { source: string }) {
+function EvidenceSource({ source, light = false }: { source: string; light?: boolean }) {
   let safeUrl: URL | undefined;
   try {
     const url = new URL(source);
@@ -21,11 +21,16 @@ function EvidenceSource({ source }: { source: string }) {
       safeUrl = url;
     }
   } catch { /* Technical source labels remain plain text. */ }
-  if (safeUrl) return <a href={safeUrl.href} target="_blank" rel="noopener noreferrer" className="break-all text-emerald-200 underline underline-offset-4 hover:text-white focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300">{safeUrl.hostname}{safeUrl.pathname === "/" ? "" : safeUrl.pathname}</a>;
+  if (safeUrl) return <a href={safeUrl.href} target="_blank" rel="noopener noreferrer" className={`break-all underline underline-offset-4 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-4 ${light ? "text-cyan-800 hover:text-slate-950 focus-visible:outline-cyan-800" : "text-emerald-200 hover:text-white focus-visible:outline-emerald-300"}`}>{safeUrl.hostname}{safeUrl.pathname === "/" ? "" : safeUrl.pathname}</a>;
   return <span className="break-all">{source}</span>;
 }
 
-function BusinessIdentity({ identity }: { identity: WebsiteBusinessIdentity }) {
+export function BusinessIdentity({ identity, light = false }: { identity: WebsiteBusinessIdentity; light?: boolean }) {
+  const heading = light ? "text-slate-950" : "text-white";
+  const body = light ? "text-slate-700" : "text-zinc-300";
+  const secondary = light ? "text-slate-600" : "text-zinc-400";
+  const divider = light ? "border-slate-300" : "border-white/10";
+  const outcomes = { matched: "Matched company number and legal name", not_matched: "Company details did not match", unavailable: "Page could not be read", no_legal_page: "Discovery page, company link not established" };
   const groups = [
     { label: "Legal operator", items: identity.operators },
     { label: "Company registration number", items: identity.registrationNumbers },
@@ -34,41 +39,46 @@ function BusinessIdentity({ identity }: { identity: WebsiteBusinessIdentity }) {
     { label: "Public business phone", items: identity.phones },
   ];
   return (
-    <section className="rounded-[28px] border border-emerald-300/20 bg-white/[0.035] p-6 sm:p-8" aria-labelledby="business-identity-title">
-      <p className="text-sm font-bold text-emerald-200">Company and contacts</p>
-      <h3 id="business-identity-title" className="mt-2 text-2xl font-black text-white">Who is behind this website?</h3>
-      <p className="mt-3 text-sm leading-6 text-zinc-300">Website-published company details and public business contacts. Each claim links to the page where it was found.</p>
+    <section className={`rounded-[28px] border p-6 sm:p-8 ${light ? "border-slate-300 bg-white" : "border-emerald-300/20 bg-white/[0.035]"}`} aria-labelledby="business-identity-title">
+      <p className={`text-sm font-bold ${light ? "text-cyan-800" : "text-emerald-200"}`}>Company and contacts</p>
+      <h3 id="business-identity-title" className={`mt-2 text-2xl font-black ${heading}`}>Who is behind this website?</h3>
+      <p className={`mt-3 text-sm leading-6 ${body}`}>Website-published company details and public business contacts. Each claim links to the page where it was found.</p>
       <dl className="mt-6 grid gap-5 sm:grid-cols-2">
         {groups.map((group) => (
-          <div key={group.label} className="min-w-0 border-t border-white/10 pt-4">
-            <dt className="text-sm font-bold text-zinc-300">{group.label}</dt>
+          <div key={group.label} className={`min-w-0 border-t pt-4 ${divider}`}>
+            <dt className={`text-sm font-bold ${body}`}>{group.label}</dt>
             <dd className="mt-3">
               {group.items.length ? (
                 <ul className="space-y-3">
                   {group.items.map((item) => (
                     <li key={`${item.label}:${item.value}:${item.source}`} className="min-w-0 text-sm">
-                      <p className="break-words font-semibold text-white"><bdi dir="auto">{item.value}</bdi></p>
-                      {group.label === "Business representatives" && <p className="mt-1 text-zinc-400">{item.label}</p>}
-                      <p className="mt-1"><EvidenceSource source={item.source} /></p>
+                      <p className={`break-words font-semibold ${heading}`}><bdi dir="auto">{item.value}</bdi></p>
+                      {group.label === "Business representatives" && <p className={`mt-1 ${secondary}`}>{item.label}</p>}
+                      <p className="mt-1"><EvidenceSource source={item.source} light={light} /></p>
                     </li>
                   ))}
                 </ul>
-              ) : <p className="text-sm text-amber-100">Not identified in the sources checked.</p>}
+              ) : <p className={`text-sm ${light ? "text-amber-900" : "text-amber-100"}`}>Not identified in the sources checked.</p>}
             </dd>
           </div>
         ))}
       </dl>
       {identity.relatedSites.length > 0 && (
-        <div className="mt-6 border-t border-white/10 pt-4">
-          <h4 className="text-sm font-bold text-zinc-300">Related business websites</h4>
+        <div className={`mt-6 border-t pt-4 ${divider}`}>
+          <h4 className={`text-sm font-bold ${body}`}>Related business websites</h4>
           <ul className="mt-3 space-y-3 text-sm">
-            {identity.relatedSites.map((item) => <li key={item.source}><EvidenceSource source={item.source} /><p className="mt-1 text-zinc-400">Matched through company number <bdi>{item.value}</bdi> and legal name.</p></li>)}
+            {identity.relatedSites.map((item) => <li key={item.source}><EvidenceSource source={item.source} light={light} /><p className={`mt-1 ${secondary}`}>Matched through company number <bdi>{item.value}</bdi> and legal name.</p></li>)}
           </ul>
         </div>
       )}
-      <div className="mt-6 rounded-2xl border border-amber-300/20 bg-amber-300/[0.06] p-4">
-        <h4 className="text-sm font-bold text-amber-100">What still needs verification</h4>
-        <ul className="mt-3 list-disc space-y-2 ps-5 text-sm leading-6 text-zinc-300">
+      {identity.discovery && <details className={`mt-6 border-t pt-4 text-sm ${divider} ${body}`}>
+        <summary className={`cursor-pointer rounded py-2 font-bold focus-visible:outline-2 focus-visible:outline-offset-4 ${light ? "focus-visible:outline-cyan-800" : "focus-visible:outline-emerald-300"}`}>Related-source coverage</summary>
+        <p className={`mt-3 leading-6 ${secondary}`}>{identity.discovery.status === "not_configured" ? "Related business search is unavailable for this scan." : identity.discovery.status === "no_unique_identifier" ? "A unique company number is required before linking another website." : `${identity.discovery.searchResults ?? 0} search results reviewed. ${identity.discovery.pagesAttempted ?? 0} public pages checked. ${identity.discovery.matchedPages ?? 0} matching legal pages found.`}</p>
+        {!!identity.discovery.sources?.length && <ul className="mt-3 space-y-3">{identity.discovery.sources.map((source) => <li key={source.url}><EvidenceSource source={source.url} light={light} /><p className={`mt-1 ${secondary}`}>{outcomes[source.outcome]}</p></li>)}</ul>}
+      </details>}
+      <div className={`mt-6 rounded-2xl border p-4 ${light ? "border-amber-300 bg-amber-50" : "border-amber-300/20 bg-amber-300/[0.06]"}`}>
+        <h4 className={`text-sm font-bold ${light ? "text-amber-950" : "text-amber-100"}`}>What still needs verification</h4>
+        <ul className={`mt-3 list-disc space-y-2 ps-5 text-sm leading-6 ${body}`}>
           {identity.gaps.map((gap) => <li key={gap}>{gap}</li>)}
         </ul>
       </div>

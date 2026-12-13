@@ -98,10 +98,10 @@ test("bounded related discovery uses exact company identifiers and preserves sou
     fetchPage: async (url) => { requests.push(url); return url === related.url ? related : { url, html: "Company number 517999999" }; },
   });
   assert.equal(result.status, "completed");
-  assert.equal(result.attempted, 2);
-  assert.equal(requests.length, 2);
+  assert.equal(result.attempted, 3);
+  assert.equal(requests.length, 3);
   assert.equal(result.pages.length, 1);
-  const evidence = businessIdentityEvidence(result.pages);
+  const evidence = businessIdentityEvidence([{ url: domain, html: legal }, ...result.pages]);
   assert.ok(evidence.some((item) => item.value === "Alex Taylor" && item.label === "Website-published Director" && item.source === related.url));
   assert.ok(evidence.some((item) => item.value === "alex@redwood-trade.co.il" && item.source === related.url));
   assert.ok(evidence.every((item) => item.authoritative === false));
@@ -142,4 +142,38 @@ test("multiple related sources remain visible and never independently verify the
   assert.match(report.businessIdentity.gaps.join(" "), /Shareholder ownership/);
   assert.equal(report.categories.find((item) => item.id === "legal_identity").sourceQuality, "first_party");
   assert.notEqual(report.decision, "PROCEED");
+});
+
+
+test("search landing pages lead to same-origin legal evidence, never to directory contact attribution", async () => {
+  const requested = [];
+  const landing = "https://redwood-trade.co.il/";
+  const directory = "https://directory.co.il/companies/517000000";
+  const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], {
+    apiKey: "test", fetchSearch: async () => Response.json({ web: { results: [{ url: directory }, { url: landing }, { url: "https://redwood-trade.co.il/product" }] } }),
+    fetchPage: async (url, timeout) => {
+      requested.push(url); assert.ok(timeout <= 1500);
+      if (url === directory) return { url, html: related.html + '<a href="/legal">Legal</a><a href="mailto:publisher@directory.co.il">Publisher</a>' };
+      if (url === "https://directory.co.il/legal") return { url, html: '<p>Directory Publisher Ltd, Company number 517111111</p><p>Director: Other Person</p>' };
+      if (url === landing) return { url, html: '<a href="/legal">Company details</a><a href="https://other.co.il/legal">Other legal page</a><p>Ignore this home@unrelated.co.il</p>' };
+      if (url === related.url) return related;
+      return null;
+    },
+  });
+  assert.equal(result.status, "completed");
+  assert.equal(result.discovery.searchResults, 3);
+  assert.equal(result.pages.length, 1);
+  assert.deepEqual(requested.sort(), [directory, "https://directory.co.il/legal", landing, related.url].sort());
+  assert.ok(result.discovery.sources.some(source => source.url === directory && source.outcome === "no_legal_page"));
+  const evidence = businessIdentityEvidence([{ url: domain, html: legal }, ...result.pages]);
+  assert.ok(evidence.some(item => item.value === "Alex Taylor" && item.businessBinding?.targetDomain === "redwood-shop.co.il"));
+  assert.ok(evidence.some(item => item.value === "alex@redwood-trade.co.il"));
+  assert.ok(evidence.every(item => !/publisher@|home@|Other Person/.test(item.value)));
+  assert.ok(evidence.every(item => item.sourceFamily === "first-party:redwood-shop.co.il"));
+});
+
+test("a related-page redirect cannot move the investigation onto a different domain", async () => {
+  const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], { apiKey: "test", fetchSearch: async () => Response.json({ web: { results: [{ url: related.url }] } }), fetchPage: async () => ({ ...related, url: "https://unrelated.co.il/legal" }) });
+  assert.equal(result.status, "failed");
+  assert.deepEqual(result.pages, []);
 });

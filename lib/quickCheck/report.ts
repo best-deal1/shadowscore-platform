@@ -1,4 +1,5 @@
 import type { ProviderEvidence, ProviderFinding, ProviderResult } from "../providers/types";
+import type { RelatedBusinessDiscovery } from "../providers/websiteBusinessEvidence";
 
 export const QUICK_CHECK_CATEGORY_IDS = [
   "legal_identity",
@@ -24,6 +25,7 @@ export type WebsiteBusinessIdentity = {
   emails: SourceClaim[];
   phones: SourceClaim[];
   relatedSites: SourceClaim[];
+  discovery?: RelatedBusinessDiscovery;
   gaps: string[];
 };
 
@@ -95,7 +97,7 @@ function queriedSource(result: ProviderResult) {
   return result.status === "completed" && result.metadata.lookupPerformed === true;
 }
 
-function websiteBusinessIdentity(commerce: ProviderResult | undefined): WebsiteBusinessIdentity {
+export function buildWebsiteBusinessIdentity(commerce: ProviderResult | undefined): WebsiteBusinessIdentity {
   const claims = (ids: RegExp) => view(usableEvidence(commerce, ids)).filter((item, index, items) => items.findIndex((other) => other.value === item.value && other.label === item.label) === index);
   const operators = claims(/observed-legal-name/);
   const registrationNumbers = claims(/observed-registration-number/);
@@ -103,7 +105,7 @@ function websiteBusinessIdentity(commerce: ProviderResult | undefined): WebsiteB
   const emails = claims(/contact-email/);
   const phones = claims(/contact-phone/);
   const relatedSites = view(usableEvidence(commerce, /related-business-source/)).filter((item, index, items) => items.findIndex((other) => other.source === item.source) === index);
-  const discovery = commerce?.metadata.relatedBusinessDiscovery as { status?: string } | undefined;
+  const discovery = commerce?.metadata.relatedBusinessDiscovery as RelatedBusinessDiscovery | undefined;
   const pagesAttempted = Number(commerce?.metadata.pagesAttempted || 0);
   const pagesCollected = Number(commerce?.metadata.pagesCollected || 0);
   const gaps = [
@@ -117,7 +119,7 @@ function websiteBusinessIdentity(commerce: ProviderResult | undefined): WebsiteB
     ...(!discovery || discovery.status === "not_configured" ? ["Related business websites were not searched."] : discovery.status === "failed" ? ["Related business website discovery could not be completed."] : discovery.status === "partial" ? ["Related business discovery was only partially completed."] : discovery.status === "completed" && !relatedSites.length ? ["No related business website matched the company identifiers in this search."] : []),
     "Shareholder ownership and officer appointments require independent verification.",
   ];
-  return { operators, registrationNumbers, people, emails, phones, relatedSites, gaps };
+  return { operators, registrationNumbers, people, emails, phones, relatedSites, discovery, gaps };
 }
 
 export function buildQuickCheckReport(results: ProviderResult[]): QuickCheckReport {
@@ -192,6 +194,6 @@ export function buildQuickCheckReport(results: ProviderResult[]): QuickCheckRepo
     evidenceGaps: categories.filter((item) => item.status === "Not verified").map((item) => item.label),
     sourcesSuccessfullyQueried: results.filter(queriedSource).map((result) => String(result.metadata.providerName || result.providerId)),
     materialFindings,
-    businessIdentity: websiteBusinessIdentity(commerce),
+    businessIdentity: buildWebsiteBusinessIdentity(commerce),
   };
 }
