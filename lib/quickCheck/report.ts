@@ -16,6 +16,16 @@ export const QUICK_CHECK_CATEGORY_IDS = [
 export type QuickCheckCategoryId = (typeof QUICK_CHECK_CATEGORY_IDS)[number];
 export type QuickCheckVerification = "Verified" | "Partially verified" | "Not verified";
 export type QuickCheckSourceQuality = "authoritative" | "independent" | "technical" | "first_party";
+type SourceClaim = { label: string; value: string; source: string };
+export type WebsiteBusinessIdentity = {
+  operators: SourceClaim[];
+  registrationNumbers: SourceClaim[];
+  people: SourceClaim[];
+  emails: SourceClaim[];
+  phones: SourceClaim[];
+  relatedSites: SourceClaim[];
+  gaps: string[];
+};
 
 export type QuickCheckCategory = {
   id: QuickCheckCategoryId;
@@ -35,6 +45,7 @@ export type QuickCheckReport = {
   evidenceGaps: string[];
   sourcesSuccessfullyQueried: string[];
   materialFindings: ProviderFinding[];
+  businessIdentity?: WebsiteBusinessIdentity;
 };
 
 const LABELS: Record<QuickCheckCategoryId, string> = {
@@ -84,6 +95,27 @@ function queriedSource(result: ProviderResult) {
   return result.status === "completed" && result.metadata.lookupPerformed === true;
 }
 
+function websiteBusinessIdentity(commerce: ProviderResult | undefined): WebsiteBusinessIdentity {
+  const claims = (ids: RegExp) => view(usableEvidence(commerce, ids)).filter((item, index, items) => items.findIndex((other) => other.value === item.value && other.label === item.label) === index);
+  const operators = claims(/observed-legal-name/);
+  const registrationNumbers = claims(/observed-registration-number/);
+  const people = claims(/commerce-business-person/);
+  const emails = claims(/contact-email/);
+  const phones = claims(/contact-phone/);
+  const relatedSites = view(usableEvidence(commerce, /related-business-source/)).filter((item, index, items) => items.findIndex((other) => other.source === item.source) === index);
+  const discovery = commerce?.metadata.relatedBusinessDiscovery as { status?: string } | undefined;
+  const gaps = [
+    ...(!operators.length ? ["Legal operator was not identified in the pages checked."] : []),
+    ...(!registrationNumbers.length ? ["Company registration number was not identified."] : []),
+    ...(!people.length ? ["No business representative was identified in the sources checked."] : []),
+    ...(!phones.length ? ["No public business phone was found in the sources checked."] : []),
+    ...(registrationNumbers.length > 1 ? ["Multiple company numbers require review before linking related businesses."] : []),
+    ...(!discovery || discovery.status === "not_configured" ? ["Related business websites were not searched."] : discovery.status === "failed" ? ["Related business website discovery could not be completed."] : []),
+    "Shareholder ownership and officer appointments require independent verification.",
+  ];
+  return { operators, registrationNumbers, people, emails, phones, relatedSites, gaps };
+}
+
 export function buildQuickCheckReport(results: ProviderResult[]): QuickCheckReport {
   const company = provider("authoritative-company", results);
   const whois = provider("whois", results);
@@ -94,7 +126,7 @@ export function buildQuickCheckReport(results: ProviderResult[]): QuickCheckRepo
   const commerce = provider("website-commerce", results);
 
   const legalEvidence = usableEvidence(company, /legal-name|company-number|incorporation|cik/i);
-  const observedIdentity = usableEvidence(commerce, /observed-business-name|observed-registration-number/i);
+  const observedIdentity = usableEvidence(commerce, /observed-legal-name|observed-registration-number|observed-business-name/i);
   const domainEvidence = usableEvidence(whois, /registration-date|expiration-date|statuses/i);
   const dnsEvidence = usableEvidence(dns, /-a-records|-ns-records|-mx-records/i);
   const sslEvidence = usableEvidence(ssl, /issuer|valid-to|expiration|subject-alt/i);
@@ -156,5 +188,6 @@ export function buildQuickCheckReport(results: ProviderResult[]): QuickCheckRepo
     evidenceGaps: categories.filter((item) => item.status === "Not verified").map((item) => item.label),
     sourcesSuccessfullyQueried: results.filter(queriedSource).map((result) => String(result.metadata.providerName || result.providerId)),
     materialFindings,
+    businessIdentity: websiteBusinessIdentity(commerce),
   };
 }

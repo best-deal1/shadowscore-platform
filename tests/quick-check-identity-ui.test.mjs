@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+import { buildQuickCheckReport } from "../lib/quickCheck/report.ts";
+
+const componentPath = new URL("../components/quick-check/QuickCheckResult.tsx", import.meta.url);
+const source = readFileSync(componentPath, "utf8");
+const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
+const compiledModule = { exports: {} };
+new Function("require", "module", "exports", compiled)(createRequire(componentPath), compiledModule, compiledModule.exports);
+const QuickCheckResult = compiledModule.exports.default;
+
+function render(evidence) {
+  const report = buildQuickCheckReport([{ providerId: "website-commerce", status: "completed", evidence, findings: [], metadata: { relatedBusinessDiscovery: { status: "not_configured" } } }]);
+  return renderToStaticMarkup(React.createElement(QuickCheckResult, { target: "https://redwood-shop.co.il", report }));
+}
+
+test("the rendered preview exposes operator, company number, public contacts and source links before payment", () => {
+  const html = render([
+    { id: "commerce-observed-legal-name-1", label: "Legal operator", value: "רדווד מסחר בע״מ", source: "https://redwood-shop.co.il/terms" },
+    { id: "commerce-observed-registration-number-2", label: "Company number", value: "517000000", source: "https://redwood-shop.co.il/terms" },
+    { id: "commerce-contact-email-3", label: "Public business email", value: "support@redwood-shop.co.il", source: "https://redwood-shop.co.il/contact" },
+  ]);
+  assert.match(html, /Who is behind this website\?/);
+  assert.match(html, /רדווד מסחר בע״מ/);
+  assert.match(html, /517000000/);
+  assert.match(html, /support@redwood-shop.co.il/);
+  assert.match(html, /href="https:\/\/redwood-shop.co.il\/terms"/);
+  assert.match(html, /rel="noopener noreferrer"/);
+  assert.match(html, /No public business phone was found/);
+  assert.match(html, /Shareholder ownership and officer appointments require independent verification/);
+  assert.match(html, /<details[^>]*><summary/);
+  assert.match(html, /<bdi dir="auto">רדווד/);
+});
+
+test("untrusted source URLs render as text and never create script or credential links", () => {
+  const html = render([
+    { id: "commerce-observed-legal-name-1", label: "Legal operator", value: '<img src=x onerror="alert(1)">', source: "javascript:alert(1)" },
+    { id: "commerce-contact-email-2", label: "Public business email", value: "support@redwood-shop.co.il", source: "https://user:password@untrusted.co.il/contact" },
+  ]);
+  assert.doesNotMatch(html, /href="javascript:|href="https:\/\/user:|<img/);
+  assert.match(html, /&lt;img/);
+});
+
+test("an empty check states missing identities and contacts without fabricating a person or phone", () => {
+  const html = render([]);
+  assert.match(html, /Legal operator was not identified/);
+  assert.match(html, /No business representative was identified/);
+  assert.match(html, /No public business phone was found/);
+  assert.match(html, /VERIFY BEFORE PAYING/);
+});

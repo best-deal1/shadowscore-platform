@@ -41,7 +41,7 @@ type LookupLike = (hostname: string) => Promise<LookupResult>;
 const MAX_URLS = 24;
 const MAX_REDIRECTS = 5;
 const MAX_SITEMAP_INDEXES = 3;
-const USER_AGENT = "ShadowScore First-Party Intelligence/1.0 (+https://shadowscore.com)";
+const USER_AGENT = "ShadowScore First-Party Intelligence/1.0 (+https://shadowscore.io)";
 export const PUBLIC_EMAIL_DOMAINS = PUBLIC_MAILBOX_DOMAINS;
 
 function ipv4Bytes(address: string) {
@@ -135,10 +135,18 @@ function pinnedHttpsFetch(url: URL, init: RequestInit, addresses: LookupAddress[
 
 async function safeFetch(start: string, domain: string, fetcher: FetchLike | undefined, lookup: LookupLike, timeoutMs: number) {
   let current = new URL(start);
+  const deadline = Date.now() + timeoutMs;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-    if (current.protocol !== "https:" || current.hostname.toLowerCase().replace(/^www\./, "") !== domain) throw new Error("Redirect left the first-party HTTPS domain.");
-    const addresses = await validatedAddresses(current.hostname, lookup);
-    const init = { redirect: "manual" as const, signal: AbortSignal.timeout(timeoutMs), headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5" } };
+    if (current.protocol !== "https:" || current.username || current.password || current.port || current.hostname.toLowerCase().replace(/^www\./, "") !== domain) throw new Error("Redirect left the first-party HTTPS domain.");
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error("Business page lookup timed out.");
+    const addresses = await new Promise<LookupAddress[]>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Business page DNS lookup timed out.")), remaining);
+      validatedAddresses(current.hostname, lookup).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+    const requestBudget = deadline - Date.now();
+    if (requestBudget <= 0) throw new Error("Business page lookup timed out.");
+    const init = { redirect: "manual" as const, signal: AbortSignal.timeout(requestBudget), headers: { "user-agent": USER_AGENT, accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5" } };
     const response = fetcher ? await fetcher(current, init) : await pinnedHttpsFetch(current, init, addresses);
     if (![301, 302, 303, 307, 308].includes(response.status)) return { response, url: current.href };
     const location = response.headers.get("location");
@@ -146,6 +154,12 @@ async function safeFetch(start: string, domain: string, fetcher: FetchLike | und
     current = new URL(location, current);
   }
   throw new Error("Too many redirects.");
+}
+
+/** Fetch one business page with public-address validation, pinned DNS and same-domain HTTPS redirects. */
+export async function fetchPublicBusinessPage(url: string, options: { fetch?: FetchLike; lookup?: LookupLike; timeoutMs?: number } = {}) {
+  const target = resolutionTarget(url);
+  return safeFetch(url, target.domain, options.fetch, options.lookup || defaultLookup, options.timeoutMs || 1_500);
 }
 
 export function resolutionTarget(input: string) {

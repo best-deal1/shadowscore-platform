@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { WebsiteCommerceProvider, ContactDiscoveryProvider } from "../lib/providers/productionProviders.ts";
+import { businessIdentityEvidence, businessPolicyLinks, discoverRelatedBusinessPages, pageBusinessIdentity, publicBusinessContacts, relatedBusinessMatches } from "../lib/providers/websiteBusinessEvidence.ts";
+import { buildQuickCheckReport } from "../lib/quickCheck/report.ts";
+
+const domain = "https://redwood-shop.co.il";
+const legal = '<p>האתר מופעל על ידי רדווד מסחר בע״מ, ח.פ. 517000000.</p>';
+const home = '<meta property="og:site_name" content="Redwood Shop"><a href="/privacy">Privacy</a><a href="/returns">Returns</a><a href="/shipping">Shipping</a><a href="/terms">Terms</a><a href="/about">About</a><a href="/contact">Contact</a><input placeholder="you@example.com">';
+const related = { url: "https://redwood-trade.co.il/legal", html: '<table><tr><th>Registered name</th><td>רדווד מסחר בע״מ</td></tr><tr><th>Company number</th><td>517000000</td></tr><tr><th>Director</th><td>Alex Taylor</td></tr></table><a href="mailto:alex@redwood-trade.co.il">Business contact</a>' };
+function context(html = home, ok = true) {
+  return { intakeId: "website-business-test", target: domain, scanMode: "website", platform: "Website / Business", email: "customer@buyer.co.il", fileNames: [], visibleSignalCategories: [], executionProfile: "free_preview", sharedHttpResult: { ok, outcome: ok ? "completed_with_evidence" : "challenge_page", requestedUrl: domain, finalUrl: domain, text: html, headers: new Headers(), diagnostics: { responseWasHtml: true }, attempts: [] } };
+}
+
+test("business contacts exclude form values, placeholders, scripts, hidden text and reserved example addresses", () => {
+  const result = publicBusinessContacts('<input value="buyer@buyer.co.il" placeholder="you@example.com"><form><textarea>customer@buyer.co.il</textarea></form><script>"private@redwood-shop.co.il"</script><style>.email{content:"style@redwood-shop.co.il"}</style><div style="display:none">hidden@redwood-shop.co.il</div><div hidden>other-hidden@redwood-shop.co.il</div><p>Write support@redwood-shop.co.il or test@example.net</p><a href="mailto:sales%40redwood-shop.co.il">Sales</a>');
+  assert.deepEqual(result.emails, ["sales@redwood-shop.co.il", "support@redwood-shop.co.il"]);
+});
+
+test("only organization structured contacts qualify, and company numbers are not phone numbers", () => {
+  const html = '<script type="application/ld+json">{"@type":"Organization","email":"hello@redwood-shop.co.il","telephone":"+972-50-000-0000"}</script><script type="application/ld+json">{"@type":"Person","email":"person@unrelated.co.il","telephone":"+972-52-000-0000"}</script><p>ח.פ. 517000000, updated 2026-12-13</p>';
+  assert.deepEqual(publicBusinessContacts(html), { emails: ["hello@redwood-shop.co.il"], phones: ["+972-50-000-0000"] });
+  assert.deepEqual(publicBusinessContacts('<p>ח.פ. 517000000</p>').phones, []);
+  assert.deepEqual(publicBusinessContacts('<p>נייד: 050-000-0000</p>').phones, ["050-000-0000"]);
+});
+
+test("Hebrew company punctuation and structured legal names resolve separately from storefront brands", () => {
+  for (const label of ['ח.פ.', 'ח״פ', 'ח"פ', 'ח פ', 'מספר חברה']) assert.deepEqual(pageBusinessIdentity(`<p>רדווד מסחר בע״מ, ${label} 517000000</p>`).registrationNumbers, ["517000000"]);
+  assert.deepEqual(pageBusinessIdentity(home + legal).legalNames, ["רדווד מסחר בע״מ"]);
+  assert.deepEqual(pageBusinessIdentity('<script type="application/ld+json">{"@type":"Organization","name":"Redwood Shop","legalName":"Redwood Trading Ltd"}</script>').legalNames, ["Redwood Trading Ltd"]);
+  assert.deepEqual(pageBusinessIdentity('<p>Payment Provider Ltd supplies payment processing.</p>').legalNames, []);
+});
+
+test("legal, about and contact pages win the bounded policy collection budget", () => {
+  assert.deepEqual(businessPolicyLinks(home + '<a href="https://other.co.il/terms">Terms</a><a href="/terms?delete=1">Terms</a>', domain), [`${domain}/terms`, `${domain}/about`, `${domain}/contact`, `${domain}/privacy`]);
+});
+
+test("Quick Check returns the legal operator and exact contact source without inventing an owner or a mobile", async () => {
+  const requested = [];
+  const provider = new WebsiteCommerceProvider({ searchApiKey: "", fetchPage: async (url) => {
+    requested.push(url);
+    if (url.endsWith("/terms")) return { url, html: legal };
+    if (url.endsWith("/contact")) return { url, html: '<p>support@redwood-shop.co.il</p>' };
+    return null;
+  } });
+  const result = await provider.execute(context());
+  assert.equal(result.status, "completed");
+  assert.equal(requested.length, 4);
+  const report = buildQuickCheckReport([result]);
+  assert.equal(report.businessIdentity.operators[0]?.value, "רדווד מסחר בע״מ");
+  assert.equal(report.businessIdentity.operators[0]?.source, `${domain}/terms`);
+  assert.equal(report.businessIdentity.registrationNumbers[0]?.value, "517000000");
+  assert.deepEqual(report.businessIdentity.emails.map((item) => item.value), ["support@redwood-shop.co.il"]);
+  assert.equal(report.businessIdentity.emails[0].source, `${domain}/contact`);
+  assert.deepEqual(report.businessIdentity.people, []);
+  assert.deepEqual(report.businessIdentity.phones, []);
+  assert.match(report.businessIdentity.gaps.join(" "), /No public business phone/);
+  assert.equal(report.categories.find((item) => item.id === "legal_identity").status, "Partially verified");
+  assert.equal(report.decision, "VERIFY BEFORE PAYING");
+  assert.ok(result.evidence.every((item) => item.authoritative !== true));
+});
+
+test("Contact Discovery never substitutes the customer's account email or extracts a challenge page", async () => {
+  const empty = await new ContactDiscoveryProvider().execute(context('<input placeholder="you@example.com">'));
+  assert.equal(empty.status, "completed");
+  assert.deepEqual(empty.evidence, []);
+  const blocked = await new ContactDiscoveryProvider().execute(context('<p>support@challenge.co.il</p>', false));
+  assert.notEqual(blocked.status, "completed");
+  assert.equal(blocked.metadata.lookupPerformed, false);
+  const commerce = await new WebsiteCommerceProvider().execute(context(legal, false));
+  assert.notEqual(commerce.status, "completed");
+  assert.equal(commerce.evidence.some((item) => item.value === "517000000"), false);
+});
+
+test("related businesses need the same company number and legal name in retrieved legal-page content", () => {
+  const pages = [{ url: domain, html: legal }];
+  assert.equal(relatedBusinessMatches(pages, related), true);
+  assert.equal(relatedBusinessMatches(pages, { ...related, html: related.html.replaceAll("517000000", "517999999") }), false);
+  assert.equal(relatedBusinessMatches(pages, { ...related, html: related.html.replaceAll("רדווד מסחר", "חברה אחרת") }), false);
+  assert.equal(relatedBusinessMatches(pages, { ...related, url: "https://directory.co.il/companies/517000000" }), false);
+  assert.equal(relatedBusinessMatches(pages, { ...related, html: related.html + '<p>Company number 517111111</p>' }), false);
+});
+
+test("bounded related discovery uses exact company identifiers and preserves sourced business representatives", async () => {
+  const requests = [];
+  const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], {
+    apiKey: "test-only-key", fetchSearch: async (url, init) => {
+      assert.match(url.searchParams.get("q"), /"517000000"/);
+      assert.equal(init.headers["x-subscription-token"], "test-only-key");
+      return Response.json({ web: { results: [{ url: related.url }, { url: "https://bad-match.co.il/legal", description: "517000000" }, { url: "https://third.co.il/legal" }, { url: "http://127.0.0.1/legal" }] } });
+    },
+    fetchPage: async (url) => { requests.push(url); return url === related.url ? related : { url, html: "Company number 517999999" }; },
+  });
+  assert.equal(result.status, "completed");
+  assert.equal(result.attempted, 2);
+  assert.equal(requests.length, 2);
+  assert.equal(result.pages.length, 1);
+  const evidence = businessIdentityEvidence(result.pages);
+  assert.ok(evidence.some((item) => item.value === "Alex Taylor" && item.label === "Website-published Director" && item.source === related.url));
+  assert.ok(evidence.some((item) => item.value === "alex@redwood-trade.co.il" && item.source === related.url));
+  assert.ok(evidence.every((item) => item.authoritative === false));
+});
+
+test("ambiguous registrations block related lookup; missing credentials and failed searches retain explicit coverage gaps", async () => {
+  let calls = 0;
+  const fetchSearch = async () => { calls++; return new Response("unavailable", { status: 503 }); };
+  const ambiguous = await discoverRelatedBusinessPages([{ url: domain, html: legal + '<p>Company number 517999999</p>' }], { apiKey: "test", fetchSearch });
+  assert.equal(ambiguous.status, "no_unique_identifier");
+  assert.equal(calls, 0);
+  const missing = await discoverRelatedBusinessPages([{ url: domain, html: legal }]);
+  assert.equal(missing.status, "not_configured");
+  const failed = await discoverRelatedBusinessPages([{ url: domain, html: legal }], { apiKey: "test", fetchSearch });
+  assert.equal(failed.status, "failed");
+  const primary = await new WebsiteCommerceProvider({ searchApiKey: "", fetchPage: async () => null }).execute(context(legal));
+  primary.metadata.relatedBusinessDiscovery = { status: failed.status };
+  const report = buildQuickCheckReport([primary]);
+  assert.equal(report.businessIdentity.operators.length, 1);
+  assert.match(report.businessIdentity.gaps.join(" "), /could not be completed/);
+});
+
+test("multiple related sources remain visible and never independently verify the company", () => {
+  const evidence = businessIdentityEvidence([{ url: domain, html: legal }, { ...related, relatedRegistration: "517000000" }, { ...related, url: "https://second-redwood.co.il/legal", relatedRegistration: "517000000" }]);
+  const report = buildQuickCheckReport([{ providerId: "website-commerce", status: "completed", evidence, findings: [], metadata: { relatedBusinessDiscovery: { status: "completed" } } }]);
+  assert.equal(report.businessIdentity.relatedSites.length, 2);
+  assert.equal(report.businessIdentity.people[0]?.value, "Alex Taylor");
+  assert.match(report.businessIdentity.gaps.join(" "), /Shareholder ownership/);
+  assert.equal(report.categories.find((item) => item.id === "legal_identity").sourceQuality, "first_party");
+  assert.notEqual(report.decision, "PROCEED");
+});

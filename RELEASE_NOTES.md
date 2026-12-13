@@ -1,5 +1,7 @@
 # Release Notes
 
+- Website Quick Check now shows the legal operator, company number, named business representatives and public contact details with source links. It prioritizes legal and contact pages, filters placeholder addresses, and can follow exact company identifiers to related legal pages through the configured business-search integration. Website assertions remain separate from registry verification and shareholder ownership.
+
 - Business discovery now keeps similarly named companies separate, preserves result-level claim provenance, avoids unrelated officer assignments, and retains attributable email and address leads.
 
 - Business email investigations now preserve each result's source family, keep search-derived company details out of authoritative registry evidence, and leave ambiguous registration numbers unbound for review.
