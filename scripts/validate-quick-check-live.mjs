@@ -28,6 +28,7 @@ const output = {
   ShadowScore: report.score,
   decision: report.decision,
   evidenceGaps: report.evidenceGaps,
+  businessIdentity: report.businessIdentity,
   runtimeMs: Math.round(performance.now() - started),
   providers: run.providerResults.map((result) => ({ id: result.providerId, status: result.status, durationMs: result.duration, evidenceCount: result.status === "completed" ? result.evidence.length : 0, error: result.errors[0] })),
 };

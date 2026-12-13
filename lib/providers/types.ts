@@ -45,6 +45,13 @@ export type ProviderEvidence = {
   canonicalTarget?: string;
   providerName?: string;
   collectedAt?: string;
+  businessBinding?: {
+    targetDomain: string;
+    registrationNumber: string;
+    legalName: string;
+    primarySource: string;
+    relatedSource: string;
+  };
 };
 
 export type ProviderExecutionContext = {

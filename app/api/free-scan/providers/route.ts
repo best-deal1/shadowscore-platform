@@ -52,6 +52,11 @@ export async function POST(request: Request) {
       elapsedMs: previewRun.telemetry.elapsedMs,
       completedProviders: providerResults.filter((result) => result.status === "completed").length,
       deferredProviders: previewRun.telemetry.deferredProviders.length,
+      operatorClaims: quickCheck.businessIdentity?.operators.length || 0,
+      businessRepresentatives: quickCheck.businessIdentity?.people.length || 0,
+      publicBusinessPhones: quickCheck.businessIdentity?.phones.length || 0,
+      relatedBusinessSites: quickCheck.businessIdentity?.relatedSites.length || 0,
+      relatedBusinessDiscovery: providerResults.find((result) => result.providerId === "website-commerce")?.metadata.relatedBusinessDiscovery,
     });
 
     return NextResponse.json({

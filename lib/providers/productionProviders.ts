@@ -2,6 +2,7 @@ import { promises as dns } from "node:dns";
 import tls from "node:tls";
 
 import { BaseProvider } from "./BaseProvider";
+import { businessIdentityEvidence, businessPolicyLinks, discoverRelatedBusinessPages, fetchBusinessPage, publicBusinessContacts, type BusinessPageFetcher } from "./websiteBusinessEvidence";
 import type { ProviderEvidence, ProviderExecutionContext, ProviderFinding, ProviderFailureReason, ProviderHealth, ProviderResult } from "./types";
 import { classifyRegulatoryRecord, isAdverseRegulatoryClassification } from "../evidence/regulatoryClassification";
 import { canonicalEdgarUrl, secEventText } from "./sec/filingMapper";
@@ -81,7 +82,7 @@ function domainAgeDays(registrationDate?: string) { if (!registrationDate) retur
 
 export function normalizeProviderTarget(context: ProviderExecutionContext): NormalizedTarget {
   const raw = (context.target || context.email || "").trim();
-  const email = context.email || raw.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)?.[0];
+  const email = raw.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)?.[0] || (context.scanMode === "website" ? undefined : context.email);
   const candidate = email ? email.split("@")[1] : raw;
   try {
     const parsed = new URL(candidate.includes("://") ? candidate : `https://${candidate}`);
@@ -261,9 +262,28 @@ export class ReputationProvider extends ProductionProvider {
 export class WebsiteMetadataProvider extends ProductionProvider { readonly id = "website-metadata"; readonly name = "Website Metadata Provider"; readonly version = "1.0.0"; readonly category = "business_profile" as const; protected async collect(context: ProviderExecutionContext): Promise<Pick<ProviderResult, "findings" | "evidence" | "metadata">> { const t = this.normalize(context); if (!t.supported || !t.websiteUrl) throw new Error("Not Supported"); const r = await acquireTimedSharedHttp(context); const desc = r.text.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)/i)?.[1]; return { findings: [], evidence: [{ id: "metadata-domain", type: "observation", label: "Website domain", value: t.domain, source: r.finalUrl || r.requestedUrl }, { id: "metadata-description", type: "document", label: "Website metadata description", value: desc || "unavailable", source: r.finalUrl || r.requestedUrl }], metadata: { integrationStatus: "connected", lookupPerformed: true, domain: t.domain, httpOutcome: r.outcome, httpDiagnostics: r.diagnostics, httpAttempts: r.attempts, sharedHttpFetchCount: (context as MutableProviderContext).sharedHttpFetchCount } }; } }
 
 function stripScriptsAndMetadata(html: string) { return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<meta[^>]*>/gi, " "); }
-function validPhone(value: string) { const trimmed = value.trim(); if (/\b\d{4}-\d{2}-\d{2}\b/.test(trimmed)) return false; const digits = trimmed.replace(/\D/g, ""); if (digits.length < 7 || digits.length > 15) return false; if (/^\d{8,}$/.test(trimmed) && !/^\+/.test(trimmed)) return false; return true; }
-function extractVisiblePhones(html: string) { const telLinks = Array.from(html.matchAll(/href=["']tel:([^"']+)["']/gi)).map((m) => m[1]); const schemaPhones = Array.from(html.matchAll(/"telephone"\s*:\s*"([^"]+)"/gi)).map((m) => m[1]); const visible = stripScriptsAndMetadata(html); const contextual = Array.from(visible.matchAll(/(?:phone|tel|telephone|contact|call)[^+\d]{0,40}(\+?\d[\d\s().-]{5,}\d)/gi)).map((m) => m[1]); return Array.from(new Set([...telLinks, ...schemaPhones, ...contextual].map((p) => p.trim()).filter(validPhone))).slice(0, 5); }
-export class ContactDiscoveryProvider extends ProductionProvider { readonly id = "contact-discovery"; readonly name = "Contact Discovery Provider"; readonly version = "1.0.0"; readonly category = "business_profile" as const; protected async collect(context: ProviderExecutionContext): Promise<Pick<ProviderResult, "findings" | "evidence" | "metadata">> { const t = this.normalize(context); if (!t.supported || !t.websiteUrl) throw new Error("Not Supported"); const r = await acquireTimedSharedHttp(context); const emails = Array.from(new Set(r.text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])); const phones = extractVisiblePhones(r.text); return { findings: [], evidence: [{ id: "contact-email", type: "observation", label: "Discovered contact email", value: emails[0] || t.email || "unavailable", source: r.finalUrl || r.requestedUrl }, { id: "contact-phone", type: "observation", label: "Discovered contact phone", value: phones[0] || "unavailable", source: r.finalUrl || r.requestedUrl }], metadata: { integrationStatus: "connected", lookupPerformed: true, emailCount: emails.length, phoneCount: phones.length, httpOutcome: r.outcome, httpDiagnostics: r.diagnostics, httpAttempts: r.attempts, sharedHttpFetchCount: (context as MutableProviderContext).sharedHttpFetchCount } }; } }
+export class ContactDiscoveryProvider extends ProductionProvider {
+  readonly id = "contact-discovery";
+  readonly name = "Contact Discovery Provider";
+  readonly version = "1.1.0";
+  readonly category = "business_profile" as const;
+
+  protected async collect(context: ProviderExecutionContext): Promise<Pick<ProviderResult, "findings" | "evidence" | "metadata">> {
+    const target = this.normalize(context);
+    if (!target.supported || !target.websiteUrl) throw new Error("Not Supported");
+    const result = await acquireTimedSharedHttp(context);
+    if (!result.ok) throw new Error("Website contact evidence was unavailable.");
+    const { emails, phones } = publicBusinessContacts(result.text);
+    return {
+      findings: [],
+      evidence: [
+        ...emails.map((value, index) => ({ id: `contact-email-${index + 1}`, type: "observation" as const, label: "Discovered public business email", value, source: result.finalUrl || result.requestedUrl })),
+        ...phones.map((value, index) => ({ id: `contact-phone-${index + 1}`, type: "observation" as const, label: "Discovered public business phone", value, source: result.finalUrl || result.requestedUrl })),
+      ],
+      metadata: { integrationStatus: "connected", lookupPerformed: true, emailCount: emails.length, phoneCount: phones.length, httpOutcome: result.outcome, httpDiagnostics: result.diagnostics, httpAttempts: result.attempts, sharedHttpFetchCount: (context as MutableProviderContext).sharedHttpFetchCount },
+    };
+  }
+}
 export class SocialProfileProvider extends ProductionProvider { readonly id = "social-profile"; readonly name = "Social Profile Discovery Provider"; readonly version = "1.0.0"; readonly category = "business_profile" as const; protected async collect(context: ProviderExecutionContext): Promise<Pick<ProviderResult, "findings" | "evidence" | "metadata">> { const t = this.normalize(context); if (!t.supported || !t.websiteUrl) throw new Error("Not Supported"); const r = await acquireTimedSharedHttp(context); const links = Array.from(new Set((r.text.match(/https?:\/\/[^"'\s<>]+/gi) || []).filter((u) => WELL_KNOWN_SOCIALS.some((s) => u.toLowerCase().includes(s))))).slice(0, 10); return { findings: [], evidence: [{ id: "social-links", type: "observation", label: "Social profile links", value: links.join(", ") || "unavailable", source: r.finalUrl || r.requestedUrl }], metadata: { integrationStatus: "connected", lookupPerformed: true, socialProfileCount: links.length, httpOutcome: r.outcome, httpDiagnostics: r.diagnostics, httpAttempts: r.attempts, sharedHttpFetchCount: (context as MutableProviderContext).sharedHttpFetchCount } }; } }
 
 type UrlHausResponse = {
@@ -314,21 +334,6 @@ function visibleText(html: string) {
   return stripScriptsAndMetadata(html).replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim();
 }
 
-function sameOriginPolicyLinks(html: string, baseUrl: string) {
-  const terms = /(?:contact|about|terms|privacy|returns?|refund|cancel|shipping|payment|checkout|צור.?קשר|אודות|תקנון|החזר|ביטול|משלוח|תשלום)/i;
-  const origin = new URL(baseUrl).origin;
-  const links = Array.from(html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)).flatMap((match) => {
-    try {
-      const url = new URL(match[1], baseUrl);
-      const label = visibleText(match[2]);
-      return url.origin === origin && terms.test(`${url.pathname} ${label}`) ? [url.toString()] : [];
-    } catch {
-      return [];
-    }
-  });
-  return Array.from(new Set(links)).slice(0, 4);
-}
-
 function findFirst(text: string, patterns: RegExp[]) {
   return patterns.map((pattern) => text.match(pattern)?.[1]?.trim()).find(Boolean);
 }
@@ -336,25 +341,36 @@ function findFirst(text: string, patterns: RegExp[]) {
 export class WebsiteCommerceProvider extends ProductionProvider {
   readonly id = "website-commerce";
   readonly name = "Website Commerce Evidence";
-  readonly version = "1.0.0";
+  readonly version = "1.1.0";
   readonly category = "payment" as const;
+
+  private readonly fetchPage: BusinessPageFetcher;
+  private readonly searchApiKey?: string;
+
+  constructor(options: { fetchPage?: BusinessPageFetcher; searchApiKey?: string } = {}) {
+    super();
+    this.fetchPage = options.fetchPage || fetchBusinessPage;
+    this.searchApiKey = options.searchApiKey ?? process.env.BRAVE_SEARCH_API_KEY;
+  }
 
   protected async collect(context: ProviderExecutionContext): Promise<Pick<ProviderResult, "findings" | "evidence" | "metadata">> {
     const target = this.normalize(context);
     if (!target.supported || !target.websiteUrl) throw new Error("Not Supported");
     const home = await acquireTimedSharedHttp(context);
-    if (!home.diagnostics.responseWasHtml) throw new Error("Website did not return HTML.");
+    if (!home.ok) throw new Error("Website did not return usable HTML.");
     const homeUrl = home.finalUrl || home.requestedUrl;
-    const policyLinks = sameOriginPolicyLinks(home.text, homeUrl);
-    const pageResults = await Promise.all(policyLinks.map((url) => fetchText(url, target, Math.min(httpProviderTimeoutMs(context), 2_500))));
-    const pages = [{ url: homeUrl, html: home.text }, ...pageResults.filter((result) => result.diagnostics.responseWasHtml).map((result) => ({ url: result.finalUrl || result.requestedUrl, html: result.text }))];
+    if (new URL(homeUrl).hostname.replace(/^www\./i, "") !== target.domain?.replace(/^www\./i, "")) throw new Error("Website redirects to a different domain. Company attribution requires review.");
+    const policyLinks = businessPolicyLinks(home.text, homeUrl);
+    const pageResults = await Promise.all(policyLinks.map((url) => this.fetchPage(url, Math.min(httpProviderTimeoutMs(context), 2_500)).catch(() => null)));
+    const pages = [{ url: homeUrl, html: home.text }, ...pageResults.filter((page): page is NonNullable<typeof page> => page !== null && new URL(page.url).hostname.replace(/^www\./i, "") === new URL(homeUrl).hostname.replace(/^www\./i, ""))];
+    const related = await discoverRelatedBusinessPages(pages, { apiKey: this.searchApiKey, fetchPage: this.fetchPage });
     const combinedText = pages.map((page) => visibleText(page.html)).join(" ");
     const combinedHtml = pages.map((page) => page.html).join("\n");
-    const evidence: ProviderEvidence[] = [];
+    const evidence: ProviderEvidence[] = businessIdentityEvidence([...pages, ...related.pages]);
     const businessName = findFirst(combinedHtml, [/"@type"\s*:\s*"(?:Organization|LocalBusiness)"[\s\S]{0,2500}?"name"\s*:\s*"([^"]+)"/i, /<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)/i]);
-    const registrationNumber = findFirst(combinedText, [/(?:ח\.?\s*פ\.?|עוסק\s+מורשה|company\s+(?:number|no\.?|registration))\s*[:#]?\s*([0-9-]{7,12})/i]);
+
     if (businessName) evidence.push({ id: "commerce-observed-business-name", type: "document", label: "Website-published business name", value: businessName, source: homeUrl });
-    if (registrationNumber) evidence.push({ id: "commerce-observed-registration-number", type: "document", label: "Website-published registration number", value: registrationNumber, source: pages.find((page) => visibleText(page.html).includes(registrationNumber))?.url || homeUrl });
+
 
     const paymentPatterns: Array<[string, RegExp]> = [["Visa", /\bvisa\b/i], ["Mastercard", /\bmastercard\b/i], ["PayPal", /\bpaypal\b/i], ["American Express", /american express|\bamex\b/i], ["Apple Pay", /apple pay/i], ["Google Pay", /google pay/i], ["Bit", /(?:^|\s)bit(?:\s|$)/i], ["Credit card", /credit card|כרטיס(?:י)? אשראי/i]];
     const paymentMethods = paymentPatterns.filter(([, pattern]) => pattern.test(`${combinedText} ${combinedHtml}`)).map(([label]) => label);
@@ -367,15 +383,12 @@ export class WebsiteCommerceProvider extends ProductionProvider {
     if (cancellationPage) evidence.push({ id: "commerce-cancellation-policy", type: "document", label: "Published cancellation policy", value: cancellationPage.url, source: cancellationPage.url });
     if (termsPage) evidence.push({ id: "commerce-terms-page", type: "document", label: "Published terms page", value: termsPage.url, source: termsPage.url });
 
-    const emails = Array.from(new Set(combinedHtml.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])).slice(0, 10);
-    const phones = extractVisiblePhones(combinedHtml);
+    const { emails, phones } = publicBusinessContacts(combinedHtml);
     const address = findFirst(combinedHtml, [/"streetAddress"\s*:\s*"([^"]+)"/i]);
-    if (emails.length) evidence.push({ id: "commerce-contact-email", type: "observation", label: "Published contact email", value: emails.join(", "), source: homeUrl });
-    if (phones.length) evidence.push({ id: "commerce-contact-phone", type: "observation", label: "Published contact phone", value: phones.join(", "), source: homeUrl });
     if (address) evidence.push({ id: "commerce-contact-address", type: "observation", label: "Published contact address", value: address, source: homeUrl });
     const matchingEmail = emails.some((email) => email.toLowerCase().endsWith(`@${target.domain}`));
     if (emails.length) evidence.push({ id: "commerce-contact-domain-consistency", type: "observation", label: "Contact email domain consistency", value: matchingEmail ? "A published email uses the website domain" : "Published email uses a different domain", source: homeUrl });
 
-    return { findings: [], evidence, metadata: { integrationStatus: "connected", lookupPerformed: true, sourceType: "first_party_website_observation", domain: target.domain, pagesAttempted: 1 + policyLinks.length, pagesCollected: pages.length, policyLinks, paymentMethodCount: paymentMethods.length, emailCount: emails.length, phoneCount: phones.length, contactDomainMatch: matchingEmail } };
+    return { findings: [], evidence, metadata: { integrationStatus: "connected", lookupPerformed: true, sourceType: "first_party_website_observation", domain: target.domain, pagesAttempted: 1 + policyLinks.length, pagesCollected: pages.length, policyLinks, relatedBusinessDiscovery: related.discovery, policyPagesUnavailable: pageResults.filter((page) => !page).length, paymentMethodCount: paymentMethods.length, emailCount: emails.length, phoneCount: phones.length, contactDomainMatch: matchingEmail } };
   }
 }

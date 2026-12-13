@@ -33,8 +33,9 @@ import { isolateProviderResults } from "./targetIntegrity";
 import { resolveFirstPartyEntities, resolutionTarget } from "./entityResolution/firstParty";
 import { identityObjective, normalizeIntakeIdentitySignals } from "./personalIdentity";
 import { classifyEmailInvestigation } from "./emailDomains";
+import { buildWebsiteBusinessIdentity } from "./quickCheck/report";
 
-export const REPORT_ENGINE_VERSION = "report-pipeline-v22";
+export const REPORT_ENGINE_VERSION = "report-pipeline-v23";
 
 const providerManager = new ProviderManager().registerMany(createDefaultProviders());
 
@@ -274,6 +275,7 @@ export async function buildReadyReport(input: {
       businessNarrative: personalIdentityInvestigation ? undefined : businessNarrative,
       businessIdentityResolution: personalIdentityInvestigation ? undefined : businessIdentityResolution,
       businessIdentityIntelligence: personalIdentityInvestigation ? undefined : businessIdentityIntelligence,
+      websiteBusinessIdentity: intake.scanMode === "website" && !emailInvestigation ? buildWebsiteBusinessIdentity(providerResults.find(result => result.providerId === "website-commerce")) : undefined,
       businessIntelligence: personalIdentityInvestigation ? undefined : businessIntelligence,
       investigationIntelligence: personalIdentityInvestigation ? undefined : investigationIntelligence,
       websiteIntelligence,

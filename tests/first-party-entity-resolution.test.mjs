@@ -1,9 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { isPublicIpAddress, resolveFirstPartyEntities, resolutionTarget } from "../lib/entityResolution/firstParty.ts";
+import https from "node:https";
+import { EventEmitter } from "node:events";
+import { syncBuiltinESMExports } from "node:module";
+import { isPublicIpAddress, resolveFirstPartyEntities, resolutionTarget, fetchPublicBusinessPage } from "../lib/entityResolution/firstParty.ts";
 
 const publicLookup = async () => [{ address: "93.184.216.34", family: 4 }];
+
+test("the pinned HTTPS transport supplies one validated address and its explicit address family", async (t) => {
+  let requestOptions;
+  t.mock.method(https, "request", (_url, options, onResponse) => {
+    requestOptions = options;
+    const request = new EventEmitter();
+    request.end = () => queueMicrotask(() => {
+      const response = new EventEmitter();
+      response.statusCode = 200;
+      response.headers = { "content-type": "text/html" };
+      onResponse(response);
+      response.emit("data", Buffer.from("<p>Public business page</p>"));
+      response.emit("end");
+    });
+    return request;
+  });
+  syncBuiltinESMExports();
+  try {
+    const page = await fetchPublicBusinessPage("https://redwood-shop.co.il/legal", { lookup: async () => [{ address: "2606:4700:4700::1111", family: 6 }, { address: "93.184.216.34", family: 4 }] });
+    assert.equal(await page.response.text(), "<p>Public business page</p>");
+    assert.equal(requestOptions.family, 4);
+    requestOptions.lookup("redwood-shop.co.il", {}, (error, address, family) => {
+      assert.equal(error, null);
+      assert.equal(address, "93.184.216.34");
+      assert.equal(family, 4);
+    });
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
 
 test("email, URL, and domain remain separate target types", () => {
   assert.deepEqual(resolutionTarget("moshez@s-horowitz.com"), { originalInput: "moshez@s-horowitz.com", inputType: "email", domain: "s-horowitz.com" });
