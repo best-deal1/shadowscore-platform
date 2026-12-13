@@ -24,7 +24,7 @@ function contentHtml(html: string) {
 }
 
 export function businessPageText(html: string) {
-  return decode(contentHtml(html).replace(/<\/(?:p|li|div|h[1-6]|tr|dd)>|<br\s*\/?\s*>/gi, "\n").replace(/<[^>]+>/g, " "))
+  return decode(contentHtml(html).replace(/[\r\n]+/g, " ").replace(/<\/(?:p|li|div|h[1-6]|tr|dd)>|<br\s*\/?\s*>/gi, "\n").replace(/<[^>]+>/g, " "))
     .split(/\n+/).map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
 }
 

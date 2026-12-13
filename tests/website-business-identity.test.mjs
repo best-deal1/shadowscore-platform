@@ -29,6 +29,9 @@ test("Hebrew company punctuation and structured legal names resolve separately f
   assert.deepEqual(pageBusinessIdentity(home + legal).legalNames, ["רדווד מסחר בע״מ"]);
   assert.deepEqual(pageBusinessIdentity('<script type="application/ld+json">{"@type":"Organization","name":"Redwood Shop","legalName":"Redwood Trading Ltd"}</script>').legalNames, ["Redwood Trading Ltd"]);
   assert.deepEqual(pageBusinessIdentity('<p>Payment Provider Ltd supplies payment processing.</p>').legalNames, []);
+  const formatted = related.html.replaceAll('<tr>', '<tr>\n  ').replaceAll('</th>', '</th>\n  ').replace('בע״מ</td>', 'בע״מ (Redwood Trading)</td>');
+  assert.deepEqual(pageBusinessIdentity(formatted).legalNames, ["רדווד מסחר בע״מ"]);
+  assert.deepEqual(pageBusinessIdentity(formatted).people, [{ name: "Alex Taylor", role: "Director" }]);
 });
 
 test("legal, about and contact pages win the bounded policy collection budget", () => {
@@ -75,6 +78,7 @@ test("Contact Discovery never substitutes the customer's account email or extrac
 test("related businesses need the same company number and legal name in retrieved legal-page content", () => {
   const pages = [{ url: domain, html: legal }];
   assert.equal(relatedBusinessMatches(pages, related), true);
+  assert.equal(relatedBusinessMatches(pages, { ...related, html: related.html.replaceAll('<tr>', '<tr>\n  ').replaceAll('</th>', '</th>\n  ').replace('בע״מ</td>', 'בע״מ (Redwood Trading)</td>') }), true);
   assert.equal(relatedBusinessMatches(pages, { ...related, html: related.html.replaceAll("517000000", "517999999") }), false);
   assert.equal(relatedBusinessMatches(pages, { ...related, html: related.html.replaceAll("רדווד מסחר", "חברה אחרת") }), false);
   assert.equal(relatedBusinessMatches(pages, { ...related, url: "https://directory.co.il/companies/517000000" }), false);
