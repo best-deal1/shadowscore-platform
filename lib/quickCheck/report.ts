@@ -104,13 +104,17 @@ function websiteBusinessIdentity(commerce: ProviderResult | undefined): WebsiteB
   const phones = claims(/contact-phone/);
   const relatedSites = view(usableEvidence(commerce, /related-business-source/)).filter((item, index, items) => items.findIndex((other) => other.source === item.source) === index);
   const discovery = commerce?.metadata.relatedBusinessDiscovery as { status?: string } | undefined;
+  const pagesAttempted = Number(commerce?.metadata.pagesAttempted || 0);
+  const pagesCollected = Number(commerce?.metadata.pagesCollected || 0);
   const gaps = [
+    ...(pagesAttempted > pagesCollected ? [`Only ${pagesCollected} of ${pagesAttempted} website pages could be read. Company and contact details may be incomplete.`] : []),
     ...(!operators.length ? ["Legal operator was not identified in the pages checked."] : []),
     ...(!registrationNumbers.length ? ["Company registration number was not identified."] : []),
     ...(!people.length ? ["No business representative was identified in the sources checked."] : []),
+    ...(!emails.length ? ["No public business email was found in the sources checked."] : []),
     ...(!phones.length ? ["No public business phone was found in the sources checked."] : []),
     ...(registrationNumbers.length > 1 ? ["Multiple company numbers require review before linking related businesses."] : []),
-    ...(!discovery || discovery.status === "not_configured" ? ["Related business websites were not searched."] : discovery.status === "failed" ? ["Related business website discovery could not be completed."] : []),
+    ...(!discovery || discovery.status === "not_configured" ? ["Related business websites were not searched."] : discovery.status === "failed" ? ["Related business website discovery could not be completed."] : discovery.status === "partial" ? ["Some related business pages could not be read."] : []),
     "Shareholder ownership and officer appointments require independent verification.",
   ];
   return { operators, registrationNumbers, people, emails, phones, relatedSites, gaps };

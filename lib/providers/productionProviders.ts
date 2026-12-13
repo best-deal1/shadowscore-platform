@@ -360,7 +360,7 @@ export class WebsiteCommerceProvider extends ProductionProvider {
     if (!home.ok) throw new Error("Website did not return usable HTML.");
     const homeUrl = home.finalUrl || home.requestedUrl;
     const policyLinks = businessPolicyLinks(home.text, homeUrl);
-    const pageResults = await Promise.all(policyLinks.map((url) => this.fetchPage(url, Math.min(httpProviderTimeoutMs(context), 1_500)).catch(() => null)));
+    const pageResults = await Promise.all(policyLinks.map((url) => this.fetchPage(url, Math.min(httpProviderTimeoutMs(context), 2_500)).catch(() => null)));
     const pages = [{ url: homeUrl, html: home.text }, ...pageResults.filter((page): page is NonNullable<typeof page> => page !== null && new URL(page.url).hostname.replace(/^www\./i, "") === new URL(homeUrl).hostname.replace(/^www\./i, ""))];
     const related = await discoverRelatedBusinessPages(pages, { apiKey: this.searchApiKey, fetchPage: this.fetchPage });
     const combinedText = pages.map((page) => visibleText(page.html)).join(" ");

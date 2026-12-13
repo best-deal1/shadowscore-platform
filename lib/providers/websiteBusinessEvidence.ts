@@ -3,7 +3,7 @@ import type { ProviderEvidence } from "./types";
 
 export type BusinessPage = { url: string; html: string; relatedRegistration?: string };
 export type BusinessPageFetcher = (url: string, timeoutMs: number) => Promise<BusinessPage | null>;
-export type RelatedBusinessStatus = "not_configured" | "no_unique_identifier" | "completed" | "failed";
+export type RelatedBusinessStatus = "not_configured" | "no_unique_identifier" | "completed" | "partial" | "failed";
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const ROLE = /^(director|ceo|chief executive officer|founder|owner|business representative|vertretungsberechtigter|דירקטור(?:ית)?|מנכ["״']?ל|בעלים)\s*[:|]?\s*(.*)$/iu;
@@ -132,12 +132,12 @@ export async function discoverRelatedBusinessPages(pages: BusinessPage[], option
   if (!options.apiKey) return { pages: [], status: "not_configured" as RelatedBusinessStatus, attempted: 0 };
   try {
     const request = new URL("https://api.search.brave.com/res/v1/web/search");
-    request.searchParams.set("q", `"${registrations[0]}" ("legal" OR "impressum" OR "director" OR "company")`);
-    request.searchParams.set("count", "5"); request.searchParams.set("safesearch", "strict");
+    const sourceHost = new URL(pages[0].url).hostname.replace(/^www\./i, "");
+    request.searchParams.set("q", `"${registrations[0]}" -site:${sourceHost}`);
+    request.searchParams.set("count", "10"); request.searchParams.set("safesearch", "strict");
     const response = await (options.fetchSearch || fetch)(request, { signal: AbortSignal.timeout(1_500), headers: { accept: "application/json", "x-subscription-token": options.apiKey } });
     if (!response.ok) throw new Error(`Business search returned HTTP ${response.status}`);
     const payload = await response.json() as { web?: { results?: Array<{ url?: string }> } };
-    const sourceHost = new URL(pages[0].url).hostname.replace(/^www\./i, "");
     const urls = unique((payload.web?.results || []).flatMap((hit) => {
       try {
         const url = new URL(hit.url || "");
@@ -145,7 +145,9 @@ export async function discoverRelatedBusinessPages(pages: BusinessPage[], option
       } catch { return []; }
     })).slice(0, 2);
     const results = await Promise.all(urls.map((url) => (options.fetchPage || fetchBusinessPage)(url, 1_500).catch(() => null)));
-    return { pages: results.filter((page): page is BusinessPage => Boolean(page && relatedBusinessMatches(pages, page))).map((page) => ({ ...page, relatedRegistration: registrations[0] })), status: "completed" as RelatedBusinessStatus, attempted: urls.length };
+    const unavailable = results.filter((page) => !page).length;
+    const status: RelatedBusinessStatus = unavailable === urls.length && urls.length > 0 ? "failed" : unavailable > 0 ? "partial" : "completed";
+    return { pages: results.filter((page): page is BusinessPage => Boolean(page && relatedBusinessMatches(pages, page))).map((page) => ({ ...page, relatedRegistration: registrations[0] })), status, attempted: urls.length };
   } catch {
     return { pages: [], status: "failed" as RelatedBusinessStatus, attempted: 0 };
   }

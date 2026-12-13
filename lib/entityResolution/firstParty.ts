@@ -117,7 +117,7 @@ async function validatedAddresses(hostname: string, lookup: LookupLike) {
 
 function pinnedHttpsFetch(url: URL, init: RequestInit, addresses: LookupAddress[]) {
   return new Promise<Response>((resolve, reject) => {
-    const selected = addresses[0];
+    const selected = addresses.find((address) => address.family === 4) || addresses[0];
     const request = httpsRequest(url, {
       method: "GET", headers: Object.fromEntries(new Headers(init.headers)), signal: init.signal || undefined,
       lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),

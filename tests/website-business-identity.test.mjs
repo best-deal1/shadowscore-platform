@@ -86,6 +86,7 @@ test("bounded related discovery uses exact company identifiers and preserves sou
   const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], {
     apiKey: "test-only-key", fetchSearch: async (url, init) => {
       assert.match(url.searchParams.get("q"), /"517000000"/);
+      assert.match(url.searchParams.get("q"), /-site:redwood-shop.co.il/);
       assert.equal(init.headers["x-subscription-token"], "test-only-key");
       return Response.json({ web: { results: [{ url: related.url }, { url: "https://bad-match.co.il/legal", description: "517000000" }, { url: "https://third.co.il/legal" }, { url: "http://127.0.0.1/legal" }] } });
     },
@@ -99,6 +100,16 @@ test("bounded related discovery uses exact company identifiers and preserves sou
   assert.ok(evidence.some((item) => item.value === "Alex Taylor" && item.label === "Website-published Director" && item.source === related.url));
   assert.ok(evidence.some((item) => item.value === "alex@redwood-trade.co.il" && item.source === related.url));
   assert.ok(evidence.every((item) => item.authoritative === false));
+});
+
+test("unread primary and related pages remain explicit collection gaps", async () => {
+  const primary = await new WebsiteCommerceProvider({ searchApiKey: "", fetchPage: async () => null }).execute(context(home + legal));
+  const report = buildQuickCheckReport([primary]);
+  assert.match(report.businessIdentity.gaps.join(" "), /Only 1 of 5 website pages could be read/);
+  assert.match(report.businessIdentity.gaps.join(" "), /No public business email/);
+  const related = await discoverRelatedBusinessPages([{ url: domain, html: legal }], { apiKey: "test", fetchSearch: async () => Response.json({ web: { results: [{ url: "https://redwood-trade.co.il/legal" }] } }), fetchPage: async () => null });
+  assert.equal(related.status, "failed");
+  assert.deepEqual(related.pages, []);
 });
 
 test("ambiguous registrations block related lookup; missing credentials and failed searches retain explicit coverage gaps", async () => {
