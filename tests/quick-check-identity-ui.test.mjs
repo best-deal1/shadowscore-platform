@@ -55,11 +55,13 @@ test("an empty check states missing identities and contacts without fabricating 
 });
 
 test("source coverage distinguishes unmatched discovery pages from linked company evidence", () => {
-  const report = buildQuickCheckReport([{ providerId: "website-commerce", status: "completed", evidence: [], findings: [], metadata: { relatedBusinessDiscovery: { status: "completed", searchResults: 3, pagesAttempted: 2, matchedPages: 0, sources: [{ url: "https://directory.co.il/company/517000000", outcome: "no_legal_page" }] } } }]);
+  const report = buildQuickCheckReport([{ providerId: "website-commerce", status: "completed", evidence: [], findings: [], metadata: { relatedBusinessDiscovery: { status: "completed", searchResults: 3, pagesAttempted: 2, matchedPages: 0, searches: [{ kind: "company_number", status: "completed", resultCount: 3 }, { kind: "legal_name", status: "timed_out", resultCount: 0 }], sources: [{ url: "https://directory.co.il/company/517000000", outcome: "no_legal_page" }] } } }]);
   const html = renderToStaticMarkup(React.createElement(compiledModule.exports.BusinessIdentity, { identity: report.businessIdentity, light: true }));
   assert.match(html, /Related-source coverage/);
   assert.match(html, /3 search results reviewed. 2 public pages checked. 0 matching legal pages found/);
   assert.match(html, /Discovery page, company link not established/);
+  assert.match(html.replace(/<[^>]*>/g, ""), /Company number search: 3 results/);
+  assert.match(html.replace(/<[^>]*>/g, ""), /Legal name search: Search timed out/);
   assert.match(html, /text-cyan-800/);
   assert.doesNotMatch(html, /text-white|text-emerald-200|text-zinc-/);
 });

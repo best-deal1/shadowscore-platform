@@ -55,3 +55,13 @@ test("related pages cannot claim independent corroboration or supply people with
   const isolated = isolate(provider);
   assert.equal(buildWebsiteBusinessIdentity(isolated.providerResults[0]).people.length, 0);
 });
+
+test("public contacts published by the target remain visible when their email uses another domain", () => {
+  const provider = result();
+  provider.evidence.push(...businessIdentityEvidence([{ url: primary.url, html: '<p>Public business email: redwood-trade@gmail.com</p>' }]));
+  const isolated = isolate(provider);
+  assert.equal(isolated.resolution.rejectedEvidenceCount, 0);
+  assert.ok(buildWebsiteBusinessIdentity(isolated.providerResults[0]).emails.some(item => item.value === "redwood-trade@gmail.com"));
+  provider.evidence.push({ id: "commerce-contact-email-account", type: "observation", label: "Account email", value: "customer@buyer.co.il", source: "intake", sourceFamily: "first-party:redwood-shop.co.il", authoritative: false });
+  assert.equal(isolate(provider).resolution.rejectedEvidenceCount, 1);
+});

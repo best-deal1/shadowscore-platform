@@ -5,7 +5,8 @@ export type BusinessPage = { url: string; html: string; relatedRegistration?: st
 export type BusinessPageFetcher = (url: string, timeoutMs: number) => Promise<BusinessPage | null>;
 export type RelatedBusinessStatus = "not_configured" | "no_unique_identifier" | "completed" | "partial" | "failed";
 export type RelatedBusinessSource = { url: string; outcome: "matched" | "not_matched" | "unavailable" | "no_legal_page" };
-export type RelatedBusinessDiscovery = { status: RelatedBusinessStatus; searchResults: number; pagesAttempted: number; matchedPages: number; sources: RelatedBusinessSource[] };
+export type RelatedBusinessSearch = { kind: "company_number" | "legal_name"; status: "completed" | "rate_limited" | "timed_out" | "unavailable"; resultCount: number };
+export type RelatedBusinessDiscovery = { status: RelatedBusinessStatus; searchResults: number; pagesAttempted: number; matchedPages: number; sources: RelatedBusinessSource[]; searches?: RelatedBusinessSearch[] };
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const ROLE = /^(director|ceo|chief executive officer|founder|owner|business representative|vertretungsberechtigter|דירקטור(?:ית)?|מנכ["״']?ל|בעלים)\s*[:|]?\s*(.*)$/iu;
@@ -135,10 +136,11 @@ export function relatedBusinessMatches(primary: BusinessPage[], related: Busines
 
 export async function discoverRelatedBusinessPages(pages: BusinessPage[], options: { apiKey?: string; fetchPage?: BusinessPageFetcher; fetchSearch?: typeof fetch } = {}) {
   const sources: RelatedBusinessSource[] = [];
+  const searches: RelatedBusinessSearch[] = [];
   let searchResults = 0, attempted = 0;
   const deadline = Date.now() + 5_000;
   let incomplete = false;
-  const output = (status: RelatedBusinessStatus, matched: BusinessPage[] = []) => ({ pages: matched, status, attempted, discovery: { status, searchResults, pagesAttempted: attempted, matchedPages: matched.length, sources } satisfies RelatedBusinessDiscovery });
+  const output = (status: RelatedBusinessStatus, matched: BusinessPage[] = []) => ({ pages: matched, status, attempted, discovery: { status, searchResults, pagesAttempted: attempted, matchedPages: matched.length, sources, searches } satisfies RelatedBusinessDiscovery });
   const registrations = unique(pages.flatMap((page) => pageBusinessIdentity(page.html).registrationNumbers));
   if (registrations.length !== 1) return output("no_unique_identifier");
   if (!options.apiKey) return output("not_configured");
@@ -159,13 +161,17 @@ export async function discoverRelatedBusinessPages(pages: BusinessPage[], option
       request.searchParams.set("count", "10"); request.searchParams.set("safesearch", "strict");
       request.searchParams.set("country", "ALL"); request.searchParams.set("spellcheck", "false");
       if (/[\u0590-\u05ff]/.test(identifier)) request.searchParams.set("search_lang", "he");
+      const search: RelatedBusinessSearch = { kind: identifier === registrations[0] ? "company_number" : "legal_name", status: "unavailable", resultCount: 0 };
+      searches.push(search);
       try {
         lastSearchStarted = Date.now();
         const response = await (options.fetchSearch || fetch)(request, { signal: AbortSignal.timeout(Math.max(1, Math.min(1_500, deadline - Date.now()))), headers: { accept: "application/json", "x-subscription-token": options.apiKey } });
+        if (response.status === 429) search.status = "rate_limited";
         if (!response.ok) throw new Error(`Business search returned HTTP ${response.status}`);
         const payload = await response.json() as { web?: { results?: SearchHit[] } };
+        search.status = "completed"; search.resultCount = payload.web?.results?.length || 0;
         hits.push(...(payload.web?.results || [])); searchesCompleted++;
-      } catch { incomplete = true; }
+      } catch (error) { if (error instanceof Error && /^(?:TimeoutError|AbortError)$/.test(error.name)) search.status = "timed_out"; incomplete = true; }
     }
     if (!searchesCompleted) return output("failed");
     const relevance = (hit: SearchHit) => Number(`${hit.title || ""} ${hit.description || ""}`.includes(registrations[0])) + 2 * Number(Boolean(legalName && `${hit.title || ""} ${hit.description || ""}`.includes(legalName)));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { WebsiteCommerceProvider, ContactDiscoveryProvider } from "../lib/providers/productionProviders.ts";
+import { WebsiteCommerceProvider, ContactDiscoveryProvider, normalizeProviderTarget } from "../lib/providers/productionProviders.ts";
 import { businessIdentityEvidence, businessPolicyLinks, discoverRelatedBusinessPages, pageBusinessIdentity, publicBusinessContacts, relatedBusinessMatches } from "../lib/providers/websiteBusinessEvidence.ts";
 import { buildQuickCheckReport } from "../lib/quickCheck/report.ts";
 
@@ -200,6 +200,27 @@ test("one unavailable search preserves results from the other search and a parti
   let calls = 0;
   const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], { apiKey: "test", fetchSearch: async () => ++calls === 1 ? new Response("unavailable", { status: 429 }) : Response.json({ web: { results: [{ url: related.url }] } }), fetchPage: async () => related });
   assert.equal(calls, 2);
+  assert.equal(result.discovery.searches[0].status, "rate_limited");
+  assert.equal(result.discovery.searches[1].status, "completed");
   assert.equal(result.status, "partial");
   assert.equal(result.pages.length, 1);
+});
+
+test("a cross-domain home redirect cannot substitute a different company's operator", async () => {
+  const input = context(legal);
+  input.sharedHttpResult.finalUrl = "https://other-company.co.il/";
+  const result = await new WebsiteCommerceProvider({ searchApiKey: "", fetchPage: async () => null }).execute(input);
+  assert.notEqual(result.status, "completed");
+  assert.deepEqual(buildQuickCheckReport([result]).businessIdentity.operators, []);
+  assert.match(result.errors.join(" "), /different domain/);
+});
+
+
+test("a customer's email cannot replace the submitted website as a provider target", () => {
+  const target = normalizeProviderTarget(context());
+  assert.equal(target.domain, "redwood-shop.co.il");
+  assert.equal(target.email, undefined);
+  const corporate = normalizeProviderTarget({ ...context(), target: "sales@redwood-trade.co.il" });
+  assert.equal(corporate.domain, "redwood-trade.co.il");
+  assert.equal(corporate.email, "sales@redwood-trade.co.il");
 });

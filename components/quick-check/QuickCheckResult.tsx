@@ -31,6 +31,7 @@ export function BusinessIdentity({ identity, light = false }: { identity: Websit
   const secondary = light ? "text-slate-600" : "text-zinc-400";
   const divider = light ? "border-slate-300" : "border-white/10";
   const outcomes = { matched: "Matched company number and legal name", not_matched: "Company details did not match", unavailable: "Page could not be read", no_legal_page: "Discovery page, company link not established" };
+  const searchOutcomes = { rate_limited: "Search rate limit reached", timed_out: "Search timed out", unavailable: "Search unavailable" };
   const groups = [
     { label: "Legal operator", items: identity.operators },
     { label: "Company registration number", items: identity.registrationNumbers },
@@ -74,6 +75,7 @@ export function BusinessIdentity({ identity, light = false }: { identity: Websit
       {identity.discovery && <details className={`mt-6 border-t pt-4 text-sm ${divider} ${body}`}>
         <summary className={`min-h-11 cursor-pointer rounded py-2 font-bold focus-visible:outline-2 focus-visible:outline-offset-4 ${light ? "focus-visible:outline-cyan-800" : "focus-visible:outline-emerald-300"}`}>Related-source coverage</summary>
         <p className={`mt-3 leading-6 ${secondary}`}>{identity.discovery.status === "not_configured" ? "Related business search is unavailable for this scan." : identity.discovery.status === "no_unique_identifier" ? "A unique company number is required before linking another website." : `${identity.discovery.searchResults ?? 0} search result${identity.discovery.searchResults === 1 ? "" : "s"} reviewed. ${identity.discovery.pagesAttempted ?? 0} public page${identity.discovery.pagesAttempted === 1 ? "" : "s"} checked. ${identity.discovery.matchedPages ?? 0} matching legal page${identity.discovery.matchedPages === 1 ? "" : "s"} found.`}</p>
+        {!!identity.discovery.searches?.length && <ul className={`mt-3 space-y-2 ${secondary}`}>{identity.discovery.searches.map(search => <li key={search.kind}>{search.kind === "company_number" ? "Company number search" : "Legal name search"}: {search.status === "completed" ? `${search.resultCount} result${search.resultCount === 1 ? "" : "s"}` : searchOutcomes[search.status]}</li>)}</ul>}
         {!!identity.discovery.sources?.length && <ul className="mt-3 space-y-3">{identity.discovery.sources.map((source) => <li key={source.url}><EvidenceSource source={source.url} light={light} /><p className={`mt-1 ${secondary}`}>{outcomes[source.outcome]}</p></li>)}</ul>}
       </details>}
       <div className={`mt-6 rounded-2xl border p-4 ${light ? "border-amber-300 bg-amber-50" : "border-amber-300/20 bg-amber-300/[0.06]"}`}>

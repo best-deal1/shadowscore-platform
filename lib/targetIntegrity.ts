@@ -8,7 +8,14 @@ function domainsIn(value:unknown){if(typeof value!=="string")return [];return Ar
 function evidenceMatchesTarget(evidence:ProviderEvidence,target:string){const domains=[...domainsIn(evidence.value),...domainsIn(evidence.source)];return domains.length===0||domains.every(domain=>domain===target);}
 function boundBusinessEvidence(result: ProviderResult, evidence: ProviderEvidence, target: string) {
  const binding = evidence.businessBinding;
- if (result.providerId !== "website-commerce" || !binding || binding.targetDomain !== target || evidence.authoritative !== false || evidence.sourceFamily !== `first-party:${target}`) return false;
+ if (result.providerId !== "website-commerce" || evidence.authoritative !== false || evidence.sourceFamily !== `first-party:${target}`) return false;
+ if (!binding) {
+  try {
+   const source = new URL(evidence.source);
+   return /^commerce-contact-(?:email|phone)-/.test(evidence.id) && ["https:", "http:"].includes(source.protocol) && !source.username && !source.password && !source.port && canonicalWebsiteTarget(source.href) === target;
+  } catch { return false; }
+ }
+ if (binding.targetDomain !== target) return false;
  if (!/^commerce-(?:related-business-source|business-person|contact-email|contact-phone)-/.test(evidence.id) || evidence.source !== binding.relatedSource) return false;
  try {
   const primary = new URL(binding.primarySource), related = new URL(binding.relatedSource);

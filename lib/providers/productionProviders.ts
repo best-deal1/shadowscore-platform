@@ -82,7 +82,7 @@ function domainAgeDays(registrationDate?: string) { if (!registrationDate) retur
 
 export function normalizeProviderTarget(context: ProviderExecutionContext): NormalizedTarget {
   const raw = (context.target || context.email || "").trim();
-  const email = context.email || raw.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)?.[0];
+  const email = raw.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)?.[0] || (context.scanMode === "website" ? undefined : context.email);
   const candidate = email ? email.split("@")[1] : raw;
   try {
     const parsed = new URL(candidate.includes("://") ? candidate : `https://${candidate}`);
@@ -359,6 +359,7 @@ export class WebsiteCommerceProvider extends ProductionProvider {
     const home = await acquireTimedSharedHttp(context);
     if (!home.ok) throw new Error("Website did not return usable HTML.");
     const homeUrl = home.finalUrl || home.requestedUrl;
+    if (new URL(homeUrl).hostname.replace(/^www\./i, "") !== target.domain?.replace(/^www\./i, "")) throw new Error("Website redirects to a different domain. Company attribution requires review.");
     const policyLinks = businessPolicyLinks(home.text, homeUrl);
     const pageResults = await Promise.all(policyLinks.map((url) => this.fetchPage(url, Math.min(httpProviderTimeoutMs(context), 2_500)).catch(() => null)));
     const pages = [{ url: homeUrl, html: home.text }, ...pageResults.filter((page): page is NonNullable<typeof page> => page !== null && new URL(page.url).hostname.replace(/^www\./i, "") === new URL(homeUrl).hostname.replace(/^www\./i, ""))];
