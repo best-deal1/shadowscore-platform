@@ -1033,11 +1033,20 @@ export default function IntakePage() {
 
             {scanMode === "website" && (
               <div className="mt-6 grid gap-5 md:grid-cols-2">
-                <label className="md:col-span-2">
-                  <div className="mb-2 text-xs uppercase tracking-[0.28em] text-zinc-500">
-                    {t.intake.field} (required)
-                  </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="website-target" className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base font-bold text-zinc-100">
+                    {t.intake.field}
+                    <span className="text-xs font-normal text-zinc-400">({t.intake.required})</span>
+                  </label>
                   <input
+                    id="website-target"
+                    aria-describedby="website-target-hint"
+                    aria-required="true"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    dir="auto"
                     value={websiteTarget}
                     onChange={(e) => {
                       setWebsiteTarget(e.target.value);
@@ -1045,10 +1054,11 @@ export default function IntakePage() {
                       setLeadSaved(false);
                       resetFreeScan();
                     }}
-                    className="w-full rounded-2xl border border-white/10 bg-black p-4 text-white"
+                    className="w-full rounded-2xl border border-white/25 bg-white/[0.035] p-4 text-base text-white placeholder:text-sm placeholder:text-zinc-400 focus-visible:border-red-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-300 sm:placeholder:text-base"
                     placeholder={t.intakeUi.targetPlaceholder}
                   />
-                </label>
+                  <p id="website-target-hint" className="mt-3 text-sm leading-6 text-zinc-400">{t.intake.inputHint}</p>
+                </div>
               </div>
             )}
 

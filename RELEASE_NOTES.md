@@ -1,5 +1,7 @@
 # Release Notes
 
+- The Website / Business input now clearly asks for the website or email to investigate, with readable labels, concrete examples, and accessible guidance.
+
 - Website investigations can follow business search landing pages to legal disclosures and show which related sources matched or remained unlinked. Matched representatives and public contacts are retained in the Executive Report with the original source and company binding.
 
 - Website Quick Check now shows the legal operator, company number, named business representatives and public contact details with source links. It prioritizes legal and contact pages, filters placeholder addresses, and can follow exact company identifiers to related legal pages through the configured business-search integration. Website assertions remain separate from registry verification and shareholder ownership.
