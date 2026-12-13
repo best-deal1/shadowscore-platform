@@ -120,6 +120,7 @@ function pinnedHttpsFetch(url: URL, init: RequestInit, addresses: LookupAddress[
     const selected = addresses.find((address) => address.family === 4) || addresses[0];
     const request = httpsRequest(url, {
       method: "GET", headers: Object.fromEntries(new Headers(init.headers)), signal: init.signal || undefined,
+      family: selected.family,
       lookup: (_hostname, _options, callback) => callback(null, selected.address, selected.family),
     }, (response) => {
       const chunks: Buffer[] = []; let size = 0;
