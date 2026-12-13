@@ -90,6 +90,7 @@ test("bounded related discovery uses exact company identifiers and preserves sou
   const result = await discoverRelatedBusinessPages([{ url: domain, html: legal }], {
     apiKey: "test-only-key", fetchSearch: async (url, init) => {
       assert.match(url.searchParams.get("q"), /"517000000"/);
+      assert.match(url.searchParams.get("q"), / OR "רדווד מסחר"/);
       assert.match(url.searchParams.get("q"), /-site:redwood-shop.co.il/);
       assert.equal(init.headers["x-subscription-token"], "test-only-key");
       return Response.json({ web: { results: [{ url: related.url }, { url: "https://bad-match.co.il/legal", description: "517000000" }, { url: "https://third.co.il/legal" }, { url: "http://127.0.0.1/legal" }] } });

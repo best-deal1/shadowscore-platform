@@ -114,7 +114,7 @@ function websiteBusinessIdentity(commerce: ProviderResult | undefined): WebsiteB
     ...(!emails.length ? ["No public business email was found in the sources checked."] : []),
     ...(!phones.length ? ["No public business phone was found in the sources checked."] : []),
     ...(registrationNumbers.length > 1 ? ["Multiple company numbers require review before linking related businesses."] : []),
-    ...(!discovery || discovery.status === "not_configured" ? ["Related business websites were not searched."] : discovery.status === "failed" ? ["Related business website discovery could not be completed."] : discovery.status === "partial" ? ["Some related business pages could not be read."] : []),
+    ...(!discovery || discovery.status === "not_configured" ? ["Related business websites were not searched."] : discovery.status === "failed" ? ["Related business website discovery could not be completed."] : discovery.status === "partial" ? ["Related business discovery was only partially completed."] : discovery.status === "completed" && !relatedSites.length ? ["No related business website matched the company identifiers in this search."] : []),
     "Shareholder ownership and officer appointments require independent verification.",
   ];
   return { operators, registrationNumbers, people, emails, phones, relatedSites, gaps };

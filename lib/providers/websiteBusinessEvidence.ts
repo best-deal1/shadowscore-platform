@@ -133,12 +133,16 @@ export async function discoverRelatedBusinessPages(pages: BusinessPage[], option
   try {
     const request = new URL("https://api.search.brave.com/res/v1/web/search");
     const sourceHost = new URL(pages[0].url).hostname.replace(/^www\./i, "");
-    request.searchParams.set("q", `"${registrations[0]}" -site:${sourceHost}`);
+    const legalName = pages.flatMap((page) => pageBusinessIdentity(page.html).legalNames)[0]?.replace(new RegExp(`\\s+${LEGAL_SUFFIX}\\.?$`, "iu"), "").replace(/["״]/g, "").trim();
+    const identifiers = [registrations[0], ...(legalName ? [legalName] : [])];
+    request.searchParams.set("q", `(${identifiers.map((value) => `"${value}"`).join(" OR ")}) -site:${sourceHost}`);
     request.searchParams.set("count", "10"); request.searchParams.set("safesearch", "strict");
     const response = await (options.fetchSearch || fetch)(request, { signal: AbortSignal.timeout(1_500), headers: { accept: "application/json", "x-subscription-token": options.apiKey } });
     if (!response.ok) throw new Error(`Business search returned HTTP ${response.status}`);
-    const payload = await response.json() as { web?: { results?: Array<{ url?: string }> } };
-    const urls = unique((payload.web?.results || []).flatMap((hit) => {
+    type SearchHit = { url?: string; title?: string; description?: string };
+    const payload = await response.json() as { web?: { results?: SearchHit[] } };
+    const relevance = (hit: SearchHit) => Number(`${hit.title || ""} ${hit.description || ""}`.includes(registrations[0])) + 2 * Number(Boolean(legalName && `${hit.title || ""} ${hit.description || ""}`.includes(legalName)));
+    const urls = unique((payload.web?.results || []).sort((a, b) => relevance(b) - relevance(a)).flatMap((hit) => {
       try {
         const url = new URL(hit.url || "");
         return url.protocol === "https:" && !url.username && !url.password && !url.port && url.hostname.replace(/^www\./i, "") !== sourceHost && LEGAL_PAGE.test(url.pathname) ? [url.href] : [];
